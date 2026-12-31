@@ -20,6 +20,8 @@ data class SleepSession(
     val startMs: Long,
     val endMs: Long? = null,
     val mixTitle: String? = null,
+    val note: String? = null,
+    val tags: String? = null,
 )
 
 /** Un clip de ronquido guardado en `filesDir/snore/`. [peakDb] es negativo (-96..0). */
@@ -47,6 +49,9 @@ interface SleepSessionDao {
 
     @Query("UPDATE sleep_sessions SET endMs = :endMs WHERE id = :id")
     suspend fun finish(id: Long, endMs: Long)
+
+    @Query("UPDATE sleep_sessions SET note = :note, tags = :tags WHERE id = :id")
+    suspend fun updateNotes(id: Long, note: String?, tags: String?)
 
     /** La primera sesión abierta, si la hay; null si todas las noches están cerradas. */
     @Query("SELECT * FROM sleep_sessions WHERE endMs IS NULL ORDER BY startMs LIMIT 1")
@@ -96,19 +101,27 @@ interface SnoreClipDao {
 }
 
 @Database(
-    entities = [SleepSession::class, SnoreClip::class, MovementBucket::class],
-    version = 3,
+    entities = [
+        SleepSession::class,
+        SnoreClip::class,
+        MovementBucket::class,
+        BorregaDiscovery::class,
+        BedtimeStamp::class,
+    ],
+    version = 4,
     exportSchema = false,
 )
 abstract class ReposoDatabase : RoomDatabase() {
     abstract fun sleepSessions(): SleepSessionDao
     abstract fun snoreClips(): SnoreClipDao
     abstract fun movementBuckets(): MovementBucketDao
+    abstract fun borregaDiscoveries(): BorregaDiscoveryDao
+    abstract fun bedtimeStamps(): BedtimeStampDao
 
     companion object {
         @Volatile private var instance: ReposoDatabase? = null
 
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `snore_clips` (" +
@@ -121,7 +134,7 @@ abstract class ReposoDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `movement_buckets` (" +
@@ -132,9 +145,34 @@ abstract class ReposoDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `sleep_sessions` ADD COLUMN `note` TEXT")
+                db.execSQL("ALTER TABLE `sleep_sessions` ADD COLUMN `tags` TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `borrega_discoveries` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`sessionId` INTEGER NOT NULL, " +
+                        "`poseId` TEXT NOT NULL, " +
+                        "`discoveredAtMs` INTEGER NOT NULL, " +
+                        "`drowsyPower` INTEGER NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `bedtime_stamps` (" +
+                        "`dateIso` TEXT NOT NULL, " +
+                        "`targetMinuteOfDay` INTEGER NOT NULL, " +
+                        "`actualMinuteOfDay` INTEGER NOT NULL, " +
+                        "`offsetMinutes` INTEGER NOT NULL, " +
+                        "`onTime` INTEGER NOT NULL, " +
+                        "`earnedAtMs` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`dateIso`))",
+                )
+            }
+        }
+
         fun get(context: Context): ReposoDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, ReposoDatabase::class.java, "reposo.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build().also { instance = it }
         }
     }

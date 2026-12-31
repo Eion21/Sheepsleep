@@ -15,6 +15,8 @@ import androidx.core.app.NotificationCompat
 import io.github.reposo.MainActivity
 import io.github.reposo.R
 import io.github.reposo.data.MAX_SESSION_MS
+import io.github.reposo.data.SettingsStore
+import io.github.reposo.player.AlarmReceiver
 
 /**
  * Foreground service que mantiene el muestreo de movimiento mientras hay una
@@ -31,6 +33,7 @@ import io.github.reposo.data.MAX_SESSION_MS
 class SleepTrackingService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private val recentScores = ArrayDeque<Int>(3)
 
     override fun onCreate() {
         super.onCreate()
@@ -49,6 +52,27 @@ class SleepTrackingService : Service() {
         // Siempre antes de cualquier return: si se llegó vía startForegroundService,
         // no llamarlo en <5 s provoca crash en Android 12+.
         startAsForeground()
+        MovementMonitor.onBucketClosed = { bucket ->
+            synchronized(recentScores) {
+                if (recentScores.size >= 3) recentScores.removeFirst()
+                recentScores.addLast(bucket.score)
+                val snapshot = recentScores.toList()
+                val settings = SettingsStore(this)
+                val targetDateIso = SmartAlarmEvaluator.shouldTriggerSmartWake(
+                    nowMs = bucket.startMs,
+                    recentScores = snapshot,
+                    alarmEnabled = settings.alarmEnabled,
+                    alarmHour = settings.alarmHour,
+                    alarmMinute = settings.alarmMinute,
+                    windowMinutes = settings.smartAlarmWindowMinutes,
+                    lastTriggeredDateIso = settings.smartAlarmLastTriggeredDate,
+                )
+                if (targetDateIso != null) {
+                    settings.smartAlarmLastTriggeredDate = targetDateIso
+                    AlarmReceiver.triggerSmartAlarm(this)
+                }
+            }
+        }
         MovementMonitor.start(this)
         return START_STICKY
     }
@@ -56,6 +80,7 @@ class SleepTrackingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        MovementMonitor.onBucketClosed = null
         // Vuelca el último bucket pendiente a la base de datos.
         MovementMonitor.stop()
         wakeLock?.let { if (it.isHeld) it.release() }

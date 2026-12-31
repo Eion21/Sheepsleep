@@ -67,11 +67,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.delay
-import io.github.reposo.data.NightReport
-import io.github.reposo.data.ReposoDatabase
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import io.github.reposo.data.BedtimeStampEngine
+import io.github.reposo.data.BorregodexCatalog
+import io.github.reposo.data.MeadowEngine
+import io.github.reposo.data.MorningResearchData
+import io.github.reposo.data.NightScene
 import io.github.reposo.data.SettingsStore
-import io.github.reposo.data.SleepAnalysis
-import io.github.reposo.data.SleepSession
+import io.github.reposo.data.SleepClock
 import io.github.reposo.data.SleepViewModel
 import io.github.reposo.monitor.SleepTrackingService
 import io.github.reposo.monitor.SnoreService
@@ -81,12 +85,14 @@ import io.github.reposo.player.MixStore
 import io.github.reposo.player.PlayerViewModel
 import io.github.reposo.player.Preset
 import io.github.reposo.player.Presets
+import io.github.reposo.ui.screens.BorregodexScreen
 import io.github.reposo.ui.screens.HomeScreen
 import io.github.reposo.ui.screens.MorningReportDialog
 import io.github.reposo.ui.screens.NightScreensaver
 import io.github.reposo.ui.screens.MixerScreen
 import io.github.reposo.ui.screens.RonquidosScreen
 import io.github.reposo.ui.screens.RoutineScreen
+import io.github.reposo.ui.screens.SessionDetailScreen
 import io.github.reposo.ui.screens.SettingsScreen
 import io.github.reposo.ui.screens.SleepScreen
 import io.github.reposo.ui.screens.SoundsScreen
@@ -95,9 +101,12 @@ import io.github.reposo.ui.theme.ClayBackground
 import io.github.reposo.ui.theme.ClayCard
 import io.github.reposo.ui.theme.ClayPillShape
 import io.github.reposo.ui.theme.ReposoThemeMode
+import java.time.LocalTime
 
 private const val MIXER_ROUTE = "mixer"
 private const val SNORE_ROUTE = "snore"
+private const val BORREGODEX_ROUTE = "borregodex"
+private const val SESSION_DETAIL_ROUTE = "session/{sessionId}"
 
 /**
  * Alto de la barra flotante, publicado a las pantallas.
@@ -124,6 +133,10 @@ fun ReposoApp(
     val sessions by sleepVm.sessions.collectAsStateWithLifecycle()
     val snoreClips by sleepVm.snoreClips.collectAsStateWithLifecycle()
     val movementBuckets by sleepVm.movementBuckets.collectAsStateWithLifecycle()
+    val discoveries by sleepVm.discoveries.collectAsStateWithLifecycle()
+    val bedtimeStamps by sleepVm.bedtimeStamps.collectAsStateWithLifecycle()
+    val windDownDates by sleepVm.windDownDates.collectAsStateWithLifecycle()
+    val nightSceneId by sleepVm.nightSceneId.collectAsStateWithLifecycle()
     val active by sleepVm.active.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -135,6 +148,7 @@ fun ReposoApp(
     var alarmEnabled by remember { mutableStateOf(settingsStore.alarmEnabled) }
     var alarmHour by remember { mutableStateOf(settingsStore.alarmHour) }
     var alarmMinute by remember { mutableStateOf(settingsStore.alarmMinute) }
+    var smartAlarmWindowMinutes by remember { mutableStateOf(settingsStore.smartAlarmWindowMinutes) }
     var bedtimeEnabled by remember { mutableStateOf(settingsStore.bedtimeReminderEnabled) }
     var bedtimeHour by remember { mutableStateOf(settingsStore.bedtimeHour) }
     var bedtimeMinute by remember { mutableStateOf(settingsStore.bedtimeMinute) }
@@ -143,6 +157,44 @@ fun ReposoApp(
 
     var snoreActive by remember { mutableStateOf(settingsStore.snoreActive) }
     var snoreStartMs by remember { mutableStateOf(settingsStore.snoreStartMs) }
+
+    val discoveredPosesCount = remember(discoveries) { discoveries.map { it.poseId }.distinct().size }
+    val activeScene = remember(nightSceneId) { NightScene.fromId(nightSceneId) }
+    val unlockedScenes = remember(discoveredPosesCount) {
+        NightScene.entries.filter { it.isUnlocked(discoveredPosesCount) }
+    }
+    val todayLogical = remember(sessions.size, bedtimeStamps.size, windDownDates.size) {
+        SleepClock.logicalSleepDate(System.currentTimeMillis())
+    }
+    val windDownBonusEarnedToday = remember(windDownDates, todayLogical) {
+        todayLogical.toString() in windDownDates
+    }
+    val weekStampCard = remember(bedtimeStamps, todayLogical) {
+        BedtimeStampEngine.weekCardState(bedtimeStamps, todayLogical)
+    }
+    val regularityGrade = remember(sessions, todayLogical) {
+        BedtimeStampEngine.computeWeeklyRegularity(sessions, today = todayLogical)
+    }
+    val meadowStatus = remember(sessions, movementBuckets, bedtimeStamps, windDownDates, todayLogical) {
+        MeadowEngine.evaluateWeek(
+            sessions = sessions,
+            buckets = movementBuckets,
+            stamps = bedtimeStamps,
+            windDownDates = windDownDates,
+            goalMinutes = settingsStore.sleepGoalMinutes,
+            today = todayLogical,
+        )
+    }
+    val withinBedtimeWindow = remember(bedtimeHour, bedtimeMinute, active) {
+        val nowTime = LocalTime.now()
+        val offset = SleepClock.signedBedtimeOffsetMinutes(bedtimeHour, bedtimeMinute, nowTime.hour, nowTime.minute)
+        SleepClock.isWithinBedtimeWindow(offset)
+    }
+
+    fun updateSmartAlarmWindow(minutes: Int) {
+        smartAlarmWindowMinutes = minutes
+        settingsStore.smartAlarmWindowMinutes = minutes
+    }
 
     // El muestreo de movimiento vive en SleepTrackingService (servicio en primer
     // plano): sobrevive a cerrar la app, a Doze y a reiniciar el teléfono. Aquí solo
@@ -250,28 +302,29 @@ fun ReposoApp(
         if (active == null) nightMode = false
     }
 
-    // Reporte de la mañana: cuando la sesión activa se cierra, se consulta la sesión y
-    // sus buckets directamente en Room para no depender del estado en memoria.
-    var morningReport by remember { mutableStateOf<Pair<SleepSession, NightReport>?>(null) }
+    // Investigación Matutina: cuando la sesión activa se cierra, se calcula de forma
+    // atómica e idempotente en SleepViewModel (sello + prado + Borregodex).
+    var morningResearch by remember { mutableStateOf<MorningResearchData?>(null) }
     var lastActiveId by rememberSaveable { mutableLongStateOf(0L) }
     LaunchedEffect(active) {
         val current = active
         if (current != null) {
             lastActiveId = current.id
         } else if (lastActiveId != 0L) {
-            val db = ReposoDatabase.get(context)
-            val finished = db.sleepSessions().byId(lastActiveId)
-            val endMs = finished?.endMs
-            if (finished != null && endMs != null) {
-                val sessionBuckets = db.movementBuckets().forRange(finished.startMs, endMs)
-                val goal = settingsStore.sleepGoalMinutes
-                morningReport = finished to SleepAnalysis.analyze(
-                    finished.startMs, endMs, sessionBuckets, goal,
-                )
-            }
+            val finishedId = lastActiveId
             lastActiveId = 0L
+            morningResearch = sleepVm.buildMorningResearch(finishedId)
         }
     }
+
+    fun finishCurrentNight() {
+        sleepVm.stop()
+        playerVm.pause()
+        snoreActive = false
+        snoreStartMs = 0L
+        nightMode = false
+    }
+
     LaunchedEffect(route) {
         // Al navegar fuera de Dormir el overlay pierde sentido.
         if (route != Destination.Sleep.route) nightMode = false
@@ -316,6 +369,12 @@ fun ReposoApp(
                             onTogglePlay = playerVm::togglePlay,
                             onPlayPreset = { playerVm.playMix(it.title, it.layers) },
                             onCreateMix = { nav.navigate(MIXER_ROUTE) },
+                            meadowStatus = meadowStatus,
+                            discoveredPosesCount = discoveredPosesCount,
+                            totalPosesCount = BorregodexCatalog.all.size,
+                            windDownBonusEarnedToday = windDownBonusEarnedToday,
+                            onOpenBorregodex = { nav.navigate(BORREGODEX_ROUTE) },
+                            onWindDownCompleted = { sleepVm.recordWindDownBonus() },
                         )
                     }
                     composable(Destination.Routine.route) {
@@ -334,6 +393,12 @@ fun ReposoApp(
                                 autoMonitor = enabled
                                 settingsStore.autoMonitor = enabled
                             },
+                            smartAlarmWindowMinutes = smartAlarmWindowMinutes,
+                            onSmartAlarmWindowChange = ::updateSmartAlarmWindow,
+                            stampCard = weekStampCard,
+                            regularityGrade = regularityGrade,
+                            windDownBonusEarnedToday = windDownBonusEarnedToday,
+                            onWindDownCompleted = { sleepVm.recordWindDownBonus() },
                         )
                     }
                     composable(Destination.Sleep.route) {
@@ -341,12 +406,7 @@ fun ReposoApp(
                             active = active,
                             mixTitle = lastMix?.title,
                             onStart = { startNight() },
-                            onStop = {
-                                sleepVm.stop()
-                                playerVm.pause()
-                                snoreActive = false
-                                snoreStartMs = 0L
-                            },
+                            onStop = ::finishCurrentNight,
                             onOpenNightMode = { nightMode = true },
                             selectedTimerMinutes = sleepTimerMinutes,
                             onTimerSelected = playerVm::setSleepTimer,
@@ -374,6 +434,12 @@ fun ReposoApp(
                                     snorePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
                                 }
                             },
+                            meadowRankLabel = meadowStatus.rankLabel,
+                            nightScene = activeScene,
+                            unlockedScenes = unlockedScenes,
+                            onSelectNightScene = { sleepVm.selectNightScene(it.id) },
+                            withinBedtimeWindow = withinBedtimeWindow,
+                            smartAlarmWindowMinutes = smartAlarmWindowMinutes,
                         )
                     }
                     composable(Destination.Stats.route) {
@@ -385,6 +451,10 @@ fun ReposoApp(
                             movementBuckets = movementBuckets,
                             sleepGoalMinutes = settingsStore.sleepGoalMinutes,
                             onDeleteSession = sleepVm::deleteSession,
+                            discoveredPosesCount = discoveredPosesCount,
+                            regularityGrade = regularityGrade,
+                            onOpenBorregodex = { nav.navigate(BORREGODEX_ROUTE) },
+                            onOpenSession = { id -> nav.navigate("session/$id") },
                         )
                     }
                     composable(Destination.Settings.route) {
@@ -402,6 +472,11 @@ fun ReposoApp(
                                 snoreActive = false
                                 snoreStartMs = 0L
                             },
+                            smartAlarmWindowMinutes = smartAlarmWindowMinutes,
+                            onSmartAlarmWindowChange = ::updateSmartAlarmWindow,
+                            nightSceneId = nightSceneId,
+                            discoveredPosesCount = discoveredPosesCount,
+                            onSelectNightScene = sleepVm::selectNightScene,
                         )
                     }
                     composable(MIXER_ROUTE) {
@@ -423,6 +498,30 @@ fun ReposoApp(
                             onDelete = sleepVm::deleteSnore,
                         )
                         LaunchedEffect(Unit) { sleepVm.cleanupSnore() }
+                    }
+                    composable(BORREGODEX_ROUTE) {
+                        BorregodexScreen(
+                            discoveries = discoveries,
+                            onBack = { nav.popBackStack() },
+                        )
+                    }
+                    composable(
+                        route = SESSION_DETAIL_ROUTE,
+                        arguments = listOf(navArgument("sessionId") { type = NavType.LongType }),
+                    ) { backStackEntry ->
+                        val sessionId = backStackEntry.arguments?.getLong("sessionId") ?: 0L
+                        val target = sessions.firstOrNull { it.id == sessionId }
+                        SessionDetailScreen(
+                            session = target,
+                            allSessions = sessions,
+                            movementBuckets = movementBuckets,
+                            discoveries = discoveries,
+                            snoreClips = snoreClips,
+                            sleepGoalMinutes = settingsStore.sleepGoalMinutes,
+                            onSaveNotes = sleepVm::updateSessionNotes,
+                            onOpenSnore = { nav.navigate(SNORE_ROUTE) },
+                            onBack = { nav.popBackStack() },
+                        )
                     }
                 }
             }
@@ -483,14 +582,22 @@ fun ReposoApp(
                 isPlaying = player.isPlaying,
                 onTogglePlay = playerVm::togglePlay,
                 mixes = nightMixes,
+                scene = activeScene,
+                unlockedScenes = unlockedScenes,
+                onSelectScene = { sleepVm.selectNightScene(it.id) },
+                onFinishNight = ::finishCurrentNight,
+                smartAlarmWindowMinutes = smartAlarmWindowMinutes,
             )
         }
 
-        morningReport?.let { (session, report) ->
+        morningResearch?.let { research ->
             MorningReportDialog(
-                session = session,
-                report = report,
-                onDismiss = { morningReport = null },
+                research = research,
+                onSaveTags = { sessionId, tags ->
+                    sleepVm.updateSessionNotes(sessionId, research.session.note, tags)
+                },
+                onOpenBorregodex = { nav.navigate(BORREGODEX_ROUTE) },
+                onDismiss = { morningResearch = null },
             )
         }
     }

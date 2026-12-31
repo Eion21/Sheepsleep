@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.reposo.ui.LocalBottomBarInset
 import androidx.compose.ui.unit.dp
+import io.github.reposo.data.BorregodexCatalog
+import io.github.reposo.data.RegularityGrade
 import io.github.reposo.data.SleepSession
 import io.github.reposo.data.SnoreClip
 import io.github.reposo.data.MovementBucket
@@ -44,6 +46,10 @@ fun StatsScreen(
     movementBuckets: List<MovementBucket> = emptyList(),
     sleepGoalMinutes: Int = 480,
     onDeleteSession: (SleepSession) -> Unit = {},
+    discoveredPosesCount: Int = 0,
+    regularityGrade: RegularityGrade? = null,
+    onOpenBorregodex: () -> Unit = {},
+    onOpenSession: (Long) -> Unit = {},
 ) {
     val done = remember(sessions) { sessions.filter { it.endMs != null } }
     val dayClips = remember(snoreClips) {
@@ -67,6 +73,47 @@ fun StatsScreen(
             item { Text("Estadísticas", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground) }
 
             item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ClayCard(
+                        modifier = Modifier.weight(1f),
+                        padding = 14.dp,
+                        onClick = onOpenBorregodex,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "$discoveredPosesCount / ${BorregodexCatalog.all.size}",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "Borregodex",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    ClayCard(
+                        modifier = Modifier.weight(1f),
+                        padding = 14.dp,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = regularityGrade?.letter ?: "—",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = regularityGrade?.label ?: "Ritmo semanal",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
                 SnoreSummaryCard(
                     clipCount = dayClips,
                     lastClipMs = snoreClips.firstOrNull()?.startMs,
@@ -85,11 +132,9 @@ fun StatsScreen(
                 val last = done.first()
                 item { Text("Última noche · ${formatDateTime(last.startMs)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground) }
                 item {
-                    // El puntaje sustituye a los "—" que había: antes las tarjetas de
-                    // "Dormido" y "Calidad" eran relleno sin datos. El remember vive
-                    // dentro del item: el builder del LazyColumn no es contexto composable.
-                    val lastReport = remember(last, movementBuckets, sleepGoalMinutes) {
-                        SleepAnalysis.analyze(last.startMs, last.endMs!!, movementBuckets, sleepGoalMinutes)
+                    val lastReport = remember(last, movementBuckets, sleepGoalMinutes, done) {
+                        val baseline = SleepAnalysis.computeBaseline(done, movementBuckets, excludeSessionId = last.id)
+                        SleepAnalysis.analyze(last.startMs, last.endMs!!, movementBuckets, sleepGoalMinutes, baseline)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatCard(formatDuration(last.endMs!! - last.startMs), "En la cama", Modifier.weight(1f))
@@ -107,10 +152,29 @@ fun StatsScreen(
                 item { RestlessMomentsCard(done, movementBuckets) }
                 item { Text("Historial", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground) }
                 items(done, key = { it.id }) { s ->
-                    ClayCard(modifier = Modifier.fillMaxWidth(), padding = 0.dp, popIn = false) {
+                    val end = s.endMs!!
+                    val itemReport = remember(s, movementBuckets, sleepGoalMinutes) {
+                        SleepAnalysis.analyze(s.startMs, end, movementBuckets, sleepGoalMinutes)
+                    }
+                    val subtitle = buildString {
+                        append(formatDuration(end - s.startMs))
+                        when {
+                            itemReport.tooShort -> append(" · Corta")
+                            itemReport.isNap -> append(" · Siesta")
+                        }
+                        if (!itemReport.tooShort) {
+                            append(" · ${itemReport.score} pts · ${styleLabel(itemReport.style)}")
+                        }
+                    }
+                    ClayCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        padding = 0.dp,
+                        onClick = { onOpenSession(s.id) },
+                        popIn = false,
+                    ) {
                         ListItem(
                             headlineContent = { Text(formatDateTime(s.startMs), color = MaterialTheme.colorScheme.onSurface) },
-                            supportingContent = { Text("En la cama: ${formatDuration(s.endMs!! - s.startMs)}", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            supportingContent = { Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                             trailingContent = {
                                 IconButton(onClick = { sessionToDelete = s }) {
                                     Icon(
@@ -452,6 +516,20 @@ private fun SleepPhasesCard(sessions: List<SleepSession>, buckets: List<Movement
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 return@Column
+            }
+
+            val curve = remember(session, inSession) {
+                SleepAnalysis.buildSleepCurve(session.startMs, session.endMs!!, inSession)
+            }
+            if (curve.size >= 2) {
+                SleepStageCurve(
+                    curve = curve,
+                    startMs = session.startMs,
+                    endMs = session.endMs!!,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(136.dp),
+                )
             }
 
             Row(

@@ -42,6 +42,24 @@ object AlarmScheduler {
         context.getSystemService(AlarmManager::class.java).cancel(pendingIntent(context))
     }
 
+    /** Programa explícitamente la alarma para el día siguiente (evita doble disparo tras despertar inteligente). */
+    fun scheduleNextDay(context: Context, hour: Int, minute: Int) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        val pending = pendingIntent(context)
+        alarmManager.cancel(pending)
+        val trigger = nextTrigger(hour, minute, forceNextDay = true)
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            alarmManager.canScheduleExactAlarms()
+        if (canExact) {
+            alarmManager.setAlarmClock(
+                AlarmManager.AlarmClockInfo(trigger, showIntent(context)),
+                pending,
+            )
+        } else {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pending)
+        }
+    }
+
     /** Si la alarma sigue habilitada, programa la siguiente ocurrencia (uso tras sonar). */
     fun rescheduleIfEnabled(context: Context) {
         val settings = SettingsStore(context)
@@ -50,7 +68,7 @@ object AlarmScheduler {
         }
     }
 
-    private fun nextTrigger(hour: Int, minute: Int): Long {
+    private fun nextTrigger(hour: Int, minute: Int, forceNextDay: Boolean = false): Long {
         val now = Calendar.getInstance()
         val trigger = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour)
@@ -58,7 +76,12 @@ object AlarmScheduler {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        if (trigger.timeInMillis <= now.timeInMillis) {
+        if (forceNextDay) {
+            trigger.add(Calendar.DAY_OF_MONTH, 1)
+            if (trigger.timeInMillis <= now.timeInMillis) {
+                trigger.add(Calendar.DAY_OF_MONTH, 1)
+            }
+        } else if (trigger.timeInMillis <= now.timeInMillis) {
             trigger.add(Calendar.DAY_OF_MONTH, 1)
         }
         return trigger.timeInMillis

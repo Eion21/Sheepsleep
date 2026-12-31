@@ -2,6 +2,11 @@ package io.github.reposo.ui.screens
 
 import android.app.Activity
 import android.app.TimePickerDialog
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseInOut
@@ -15,9 +20,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,8 +47,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,25 +74,31 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import io.github.reposo.R
+import io.github.reposo.data.NightScene
 import io.github.reposo.player.Preset
 import io.github.reposo.player.Presets
-import io.github.reposo.ui.theme.ClayButton
 import io.github.reposo.ui.theme.ReposoTheme
 import io.github.reposo.ui.theme.ReposoThemeMode
 import io.github.reposo.ui.theme.clay
 import kotlinx.coroutines.delay
 import java.time.LocalTime
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -103,9 +119,9 @@ private val NightWire = Color(0xFF3A3350)
 /**
  * Salvapantallas nocturno.
  *
- * Aparece al empezar una noche y ocupa la pantalla completa: reloj, luna de arcilla,
- * alarma y las mezclas listas para sonar. Mantiene la pantalla encendida con atenuación
- * automática y micro-desplazamiento contra burn-in en OLED.
+ * Aparece al empezar una noche y ocupa la pantalla completa: escena desbloqueable,
+ * reloj, luna de arcilla, alarma inteligente, detección boca abajo y deslizador
+ * para despertar directamente hacia la Investigación Matutina.
  */
 @Composable
 fun NightScreensaver(
@@ -121,6 +137,11 @@ fun NightScreensaver(
     isPlaying: Boolean = true,
     onTogglePlay: () -> Unit = {},
     mixes: List<Preset> = Presets.all,
+    scene: NightScene = NightScene.PRADO_ESTRELLADO,
+    unlockedScenes: List<NightScene> = listOf(NightScene.PRADO_ESTRELLADO),
+    onSelectScene: (NightScene) -> Unit = {},
+    onFinishNight: () -> Unit = onExit,
+    smartAlarmWindowMinutes: Int = 0,
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -146,7 +167,37 @@ fun NightScreensaver(
         }
     }
 
-    // Atenuación automática de brillo tras 20 s de inactividad (un toque lo despierta).
+    // Detección boca abajo con acelerómetro (z < -7.5 m/s² sostenido >= 2 s).
+    var isFaceDown by remember { mutableStateOf(false) }
+    var faceDownSinceMs by remember { mutableLongStateOf(0L) }
+    DisposableEffect(context) {
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val accel = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val z = event.values.getOrNull(2) ?: return
+                val nowMs = System.currentTimeMillis()
+                if (z < -7.5f) {
+                    if (faceDownSinceMs == 0L) {
+                        faceDownSinceMs = nowMs
+                    } else if (!isFaceDown && nowMs - faceDownSinceMs >= 2_000L) {
+                        isFaceDown = true
+                    }
+                } else if (z > -5f) {
+                    faceDownSinceMs = 0L
+                    if (isFaceDown) isFaceDown = false
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        if (accel != null) {
+            sm.registerListener(listener, accel, SensorManager.SENSOR_DELAY_NORMAL)
+        }
+        onDispose { sm?.unregisterListener(listener) }
+    }
+
+    // Atenuación automática de brillo tras 20 s de inactividad (y casi negro boca abajo).
     var wakeCounter by remember { mutableIntStateOf(0) }
     DisposableEffect(activity) {
         val window = activity?.window
@@ -157,8 +208,12 @@ fun NightScreensaver(
             }
         }
     }
-    LaunchedEffect(wakeCounter, activity) {
+    LaunchedEffect(wakeCounter, isFaceDown, activity) {
         val window = activity?.window ?: return@LaunchedEffect
+        if (isFaceDown) {
+            window.attributes = window.attributes.apply { screenBrightness = 0.01f }
+            return@LaunchedEffect
+        }
         window.attributes = window.attributes.apply { screenBrightness = -1f }
         delay(20_000L)
         window.attributes = window.attributes.apply { screenBrightness = 0.08f }
@@ -181,15 +236,30 @@ fun NightScreensaver(
     val driftX = ((minute % 5) - 2) * 2
     val driftY = (((minute / 5) % 3) - 1) * 2
 
+    val bgColors = when (scene) {
+        NightScene.PRADO_ESTRELLADO -> listOf(NightTop, NightMid, NightBottom, NightTop)
+        NightScene.PLAYA_LUNAR -> listOf(Color(0xFF040914), Color(0xFF0B1C30), Color(0xFF132D44), Color(0xFF06111F))
+        NightScene.BOSQUE_LUCIERNAGAS -> listOf(Color(0xFF040D0B), Color(0xFF0C201B), Color(0xFF132C22), Color(0xFF050E0B))
+        NightScene.CABANA_NEVADA -> listOf(Color(0xFF0B0E1A), Color(0xFF161E30), Color(0xFF2B2226), Color(0xFF0D0F18))
+    }
+
+    var sceneHint by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(sceneHint) {
+        if (sceneHint != null) {
+            delay(2_200L)
+            sceneHint = null
+        }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    0f to NightTop,
-                    0.35f to NightMid,
-                    0.72f to NightBottom,
-                    1f to NightTop,
+                    0f to bgColors[0],
+                    0.35f to bgColors[1],
+                    0.72f to bgColors[2],
+                    1f to bgColors[3],
                 ),
             )
             .clickable(
@@ -197,7 +267,7 @@ fun NightScreensaver(
                 indication = null,
             ) { wakeCounter++ },
     ) {
-        StarField(Modifier.fillMaxSize())
+        SceneAtmosphere(scene = scene, modifier = Modifier.fillMaxSize())
 
         Column(
             modifier = Modifier
@@ -205,13 +275,14 @@ fun NightScreensaver(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AlarmPill(
                 enabled = alarmEnabled,
                 hour = alarmHour,
                 minute = alarmMinute,
+                smartAlarmWindowMinutes = smartAlarmWindowMinutes,
                 onPick = {
                     wakeCounter++
                     TimePickerDialog(
@@ -224,7 +295,44 @@ fun NightScreensaver(
                 },
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(6.dp))
+
+            // Pastilla discreta para cambiar entre escenas nocturnas desbloqueadas.
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable {
+                        wakeCounter++
+                        if (unlockedScenes.size > 1) {
+                            val idx = unlockedScenes.indexOfFirst { it == scene }.coerceAtLeast(0)
+                            onSelectScene(unlockedScenes[(idx + 1) % unlockedScenes.size])
+                        } else {
+                            sceneHint = "Descubre 3 posturas en el Borregodex para desbloquear Playa lunar"
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WbTwilight,
+                    contentDescription = null,
+                    tint = NightAccent,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = scene.title + if (unlockedScenes.size > 1) " · cambiar" else "",
+                    color = NightMuted,
+                    fontSize = 11.sp,
+                )
+            }
+            sceneHint?.let { hint ->
+                Spacer(Modifier.height(2.dp))
+                Text(hint, color = NightAccent, fontSize = 11.sp)
+            }
+
+            Spacer(Modifier.height(6.dp))
 
             Column(
                 modifier = Modifier.offset(x = driftX.dp, y = driftY.dp),
@@ -232,16 +340,16 @@ fun NightScreensaver(
             ) {
                 ClayMoon()
 
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
 
                 Text(
                     text = "$hour12:${minute.toString().padStart(2, '0')}",
                     color = NightText,
-                    fontSize = 64.sp,
+                    fontSize = 54.sp,
                     fontWeight = FontWeight.Light,
                     // Ancho fijo por dígito: sin esto el reloj baila al pasar de 1:59 a 2:00.
                     style = MaterialTheme.typography.displayLarge.copy(
-                        fontSize = 64.sp,
+                        fontSize = 54.sp,
                         fontWeight = FontWeight.Light,
                         fontFeatureSettings = "tnum",
                     ),
@@ -250,27 +358,27 @@ fun NightScreensaver(
                 Text(
                     text = suffix,
                     color = NightMuted,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     letterSpacing = 3.sp,
                 )
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
 
             Text(
                 text = "AYUDA PARA DORMIR",
                 color = NightMuted,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 letterSpacing = 2.sp,
                 fontWeight = FontWeight.Medium,
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
             ) {
                 items(mixes, key = { it.id }) { preset ->
                     val isSelected = preset.title == activeMixTitle
@@ -286,20 +394,160 @@ fun NightScreensaver(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
-            ClayButton(
-                text = "Salir",
-                onClick = onExit,
-                modifier = Modifier.width(196.dp),
-                containerColor = NightText,
-                contentColor = NightOnAccent,
+            SlideToWakeBar(
+                onWake = onFinishNight,
+                modifier = Modifier.fillMaxWidth(),
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(4.dp))
+
+            Text(
+                text = "Minimizar sin detener",
+                color = NightMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onExit)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+
+            Spacer(Modifier.height(4.dp))
 
             MonitoringLabel(monitoring = monitoring, snoreActive = snoreActive)
         }
+
+        // Capa de ultra bajo consumo cuando el teléfono está boca abajo.
+        if (isFaceDown) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Boca abajo · monitoreando",
+                    color = Color(0xFF3F3A4F),
+                    fontSize = 13.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlideToWakeBar(
+    onWake: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val thumbSize = 48.dp
+    val trackPadding = 5.dp
+    val density = LocalDensity.current
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var triggered by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .height(thumbSize + trackPadding * 2)
+            .clay(RoundedCornerShape(50), NightCard, elevation = 8.dp, softness = 0.55f)
+            .padding(trackPadding),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val maxOffsetPx = with(density) { (maxWidth - thumbSize).toPx().coerceAtLeast(1f) }
+        val progress = (dragOffsetPx / maxOffsetPx).coerceIn(0f, 1f)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = (1f - progress * 1.4f).coerceIn(0f, 1f) },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.width(thumbSize * 0.65f))
+            Text(
+                text = "Desliza para despertar",
+                color = NightMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.KeyboardDoubleArrowRight,
+                contentDescription = null,
+                tint = NightMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(dragOffsetPx.roundToInt(), 0) }
+                .size(thumbSize)
+                .clay(CircleShape, NightAccent, elevation = 5.dp, softness = 0.7f)
+                .pointerInput(maxOffsetPx) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (!triggered && dragOffsetPx >= maxOffsetPx * 0.80f) {
+                                triggered = true
+                                onWake()
+                            } else {
+                                dragOffsetPx = 0f
+                            }
+                        },
+                        onDragCancel = { dragOffsetPx = 0f },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(0f, maxOffsetPx)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_sheep_sleep_a),
+                contentDescription = "Deslizar para despertar",
+                tint = NightOnAccent,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SceneAtmosphere(scene: NightScene, modifier: Modifier = Modifier) {
+    when (scene) {
+        NightScene.PRADO_ESTRELLADO -> StarField(modifier)
+        NightScene.PLAYA_LUNAR -> {
+            StarField(modifier)
+            Canvas(modifier) {
+                // Reflejos suaves de luna sobre el agua en la parte baja.
+                val waterTop = size.height * 0.74f
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, Color(0x3058B8F0), Color(0x4520527A)),
+                        startY = waterTop,
+                        endY = size.height,
+                    ),
+                    topLeft = Offset(0f, waterTop),
+                    size = Size(size.width, size.height - waterTop),
+                )
+                repeat(7) { idx ->
+                    val y = waterTop + (size.height - waterTop) * (idx + 0.6f) / 7f
+                    val halfW = (24 + idx * 14).dp.toPx()
+                    drawLine(
+                        color = Color(0x28D4ECFF),
+                        start = Offset(size.width / 2f - halfW, y),
+                        end = Offset(size.width / 2f + halfW, y),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+        }
+        NightScene.BOSQUE_LUCIERNAGAS -> FireflyField(modifier)
+        NightScene.CABANA_NEVADA -> SnowField(modifier)
     }
 }
 
@@ -371,6 +619,103 @@ private fun StarField(modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun FireflyField(modifier: Modifier = Modifier) {
+    val bugs = remember {
+        val random = Random(29)
+        List(28) {
+            Triple(
+                Offset(random.nextFloat(), 0.25f + random.nextFloat() * 0.68f),
+                0.7f + random.nextFloat() * 1.1f,
+                random.nextFloat(),
+            )
+        }
+    }
+    val clock = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        clock.animateTo(
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(24_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+        )
+    }
+    Canvas(modifier) {
+        val t = clock.value
+        val twoPi = 2f * PI.toFloat()
+        bugs.forEachIndexed { idx, (pos, rDp, phase) ->
+            val glow = 0.25f + 0.75f * (0.5f + 0.5f * sin((t * (3 + idx % 3) + phase) * twoPi))
+            val c = Offset(
+                x = pos.x * size.width + sin((t + phase) * twoPi) * 18.dp.toPx(),
+                y = pos.y * size.height + sin((t * 2f + phase) * twoPi) * 12.dp.toPx(),
+            )
+            val r = rDp.dp.toPx() * 2.2f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFE57F).copy(alpha = 0.5f * glow), Color.Transparent),
+                    center = c,
+                    radius = r * 4f,
+                ),
+                radius = r * 4f,
+                center = c,
+            )
+            drawCircle(
+                color = Color(0xFFFFF5B8).copy(alpha = 0.9f * glow),
+                radius = r * 0.7f,
+                center = c,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SnowField(modifier: Modifier = Modifier) {
+    val flakes = remember {
+        val random = Random(43)
+        List(44) {
+            Triple(
+                Offset(random.nextFloat(), random.nextFloat()),
+                1.0f + random.nextFloat() * 1.8f,
+                0.2f + random.nextFloat() * 0.6f,
+            )
+        }
+    }
+    val clock = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        clock.animateTo(
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(18_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+        )
+    }
+    Canvas(modifier) {
+        val t = clock.value
+        val twoPi = 2f * PI.toFloat()
+        // Resplandor cálido inferior simulando la cabaña.
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x38FFAD66), Color.Transparent),
+                center = Offset(size.width * 0.5f, size.height * 0.96f),
+                radius = size.width * 0.85f,
+            ),
+            radius = size.width * 0.85f,
+            center = Offset(size.width * 0.5f, size.height * 0.96f),
+        )
+        flakes.forEachIndexed { idx, (pos, rDp, speed) ->
+            val yFrac = (pos.y + t * (1f + (idx % 2))) % 1f
+            val x = pos.x * size.width + sin((t + speed) * twoPi) * 14.dp.toPx()
+            drawCircle(
+                color = Color(0xFFEAF2FF).copy(alpha = 0.35f + speed * 0.5f),
+                radius = rDp.dp.toPx(),
+                center = Offset(x, yFrac * size.height),
+            )
+        }
+    }
+}
+
 private data class Star(
     val x: Float,
     val y: Float,
@@ -426,7 +771,7 @@ private fun ClayMoon() {
 
     Canvas(
         Modifier
-            .size(116.dp)
+            .size(92.dp)
             .graphicsLayer {
                 scaleX = breath
                 scaleY = breath
@@ -513,6 +858,7 @@ private fun AlarmPill(
     enabled: Boolean,
     hour: Int,
     minute: Int,
+    smartAlarmWindowMinutes: Int = 0,
     onPick: () -> Unit,
 ) {
     Row(
@@ -538,7 +884,11 @@ private fun AlarmPill(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = if (enabled) "Despertar programado" else "Toca para elegir la hora",
+                text = when {
+                    enabled && smartAlarmWindowMinutes > 0 -> "Ventana inteligente · $smartAlarmWindowMinutes min"
+                    enabled -> "Despertar programado"
+                    else -> "Toca para elegir la hora"
+                },
                 color = NightMuted,
                 fontSize = 12.sp,
             )
@@ -556,8 +906,8 @@ private fun NightMixCard(
 ) {
     Box(
         Modifier
-            .width(204.dp)
-            .height(134.dp)
+            .width(196.dp)
+            .height(114.dp)
             .clay(RoundedCornerShape(24.dp), NightCard, elevation = 10.dp, softness = 0.6f)
             .clip(RoundedCornerShape(24.dp)),
     ) {

@@ -127,6 +127,49 @@ class SettingsStore(context: Context) {
             prefs.edit().putBoolean(KEY_AUTO_MONITOR, value).apply()
         }
 
+    /** Ventana de despertar inteligente en minutos (0 = exacta, 15 o 30). */
+    var smartAlarmWindowMinutes: Int
+        get() {
+            val v = prefs.getInt(KEY_SMART_ALARM_WINDOW_MINUTES, DEFAULT_SMART_ALARM_WINDOW_MINUTES)
+            return if (v in VALID_SMART_ALARM_WINDOWS) v else DEFAULT_SMART_ALARM_WINDOW_MINUTES
+        }
+        set(value) {
+            val clamped = if (value in VALID_SMART_ALARM_WINDOWS) value else DEFAULT_SMART_ALARM_WINDOW_MINUTES
+            prefs.edit().putInt(KEY_SMART_ALARM_WINDOW_MINUTES, clamped).apply()
+        }
+
+    /** Fecha ISO (yyyy-MM-dd) de la última alarma que ya disparó temprano en ventana inteligente. */
+    var smartAlarmLastTriggeredDate: String
+        get() = prefs.getString(KEY_SMART_ALARM_LAST_TRIGGERED_DATE, "").orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_SMART_ALARM_LAST_TRIGGERED_DATE, value).apply()
+        }
+
+    /** Escena del salvapantallas nocturno. */
+    var nightSceneId: String
+        get() = prefs.getString(KEY_NIGHT_SCENE_ID, NightScene.PRADO_ESTRELLADO.id)
+            ?: NightScene.PRADO_ESTRELLADO.id
+        set(value) {
+            prefs.edit().putString(KEY_NIGHT_SCENE_ID, value).apply()
+        }
+
+    /** Fechas lógicas (yyyy-MM-dd) con bonus de relajación registrado (conserva últimos 14 días). */
+    var windDownBonusDates: Set<String>
+        get() = prefs.getStringSet(KEY_WIND_DOWN_BONUS_DATES, emptySet())?.toSet().orEmpty()
+        set(value) {
+            val trimmed = value.sortedDescending().take(14).toSet()
+            prefs.edit().putStringSet(KEY_WIND_DOWN_BONUS_DATES, trimmed).apply()
+        }
+
+    /** Limpia preferencias de juego de la Fase 2 al borrar todos los datos. */
+    fun clearPhase2Preferences() {
+        prefs.edit()
+            .remove(KEY_WIND_DOWN_BONUS_DATES)
+            .putString(KEY_NIGHT_SCENE_ID, NightScene.PRADO_ESTRELLADO.id)
+            .putString(KEY_SMART_ALARM_LAST_TRIGGERED_DATE, "")
+            .apply()
+    }
+
     companion object {
         const val KEY_FADE_OUT_MINUTES = "fade_out_minutes"
         const val KEY_NIGHT_VOLUME_LIMIT = "night_volume_limit"
@@ -143,6 +186,13 @@ class SettingsStore(context: Context) {
         const val KEY_BEDTIME_HOUR = "bedtime_hour"
         const val KEY_BEDTIME_MINUTE = "bedtime_minute"
         const val KEY_AUTO_MONITOR = "auto_monitor"
+        const val KEY_SMART_ALARM_WINDOW_MINUTES = "smart_alarm_window_minutes"
+        const val KEY_SMART_ALARM_LAST_TRIGGERED_DATE = "smart_alarm_last_triggered_date"
+        const val KEY_NIGHT_SCENE_ID = "night_scene_id"
+        const val KEY_WIND_DOWN_BONUS_DATES = "wind_down_bonus_dates"
+
+        val VALID_SMART_ALARM_WINDOWS = listOf(0, 15, 30)
+        const val DEFAULT_SMART_ALARM_WINDOW_MINUTES = 15
 
         /**
          * Días que se conservan los clips. Mínimo 1: un 0 borraría todo nada más

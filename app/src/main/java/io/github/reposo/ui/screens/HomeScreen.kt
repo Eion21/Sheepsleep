@@ -52,6 +52,11 @@ import io.github.reposo.ui.theme.clay
 import io.github.reposo.ui.theme.ReposoTheme
 import io.github.reposo.ui.theme.ReposoThemeMode
 import java.time.LocalTime
+import java.text.NumberFormat
+import java.util.Locale
+import io.github.reposo.data.MeadowStatus
+import io.github.reposo.ui.components.GuardianSheepIllustration
+import io.github.reposo.ui.theme.ClayPillShape
 
 data class SleepSound(
     val name: String,
@@ -81,6 +86,12 @@ fun HomeScreen(
     onTogglePlay: () -> Unit,
     onPlayPreset: (Preset) -> Unit,
     onCreateMix: () -> Unit,
+    meadowStatus: MeadowStatus? = null,
+    discoveredPosesCount: Int = 0,
+    totalPosesCount: Int = 24,
+    windDownBonusEarnedToday: Boolean = false,
+    onOpenBorregodex: () -> Unit = {},
+    onWindDownCompleted: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     var selectedGoal by remember { mutableStateOf(Presets.goals.first()) }
@@ -148,7 +159,18 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // PRADO SEMANAL + OVEJA GUARDIANA
+            if (meadowStatus != null) {
+                MeadowGuardianCard(
+                    status = meadowStatus,
+                    discoveredCount = discoveredPosesCount,
+                    totalCount = totalPosesCount,
+                    onOpenBorregodex = onOpenBorregodex,
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+            }
 
             // CONTINUAR
             if (lastMix != null) {
@@ -196,7 +218,15 @@ fun HomeScreen(
 
             // OVEJITAS (Animated Counter Card)
             AnimatedSheepCounterCard(
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                subtitle = if (windDownBonusEarnedToday) {
+                    "Bonus +500 activo hoy"
+                } else {
+                    "Cuenta 5 ovejitas para +500 fuerza"
+                },
+                onCountChanged = { count ->
+                    if (count >= 5) onWindDownCompleted()
+                },
             )
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -236,6 +266,85 @@ fun HomeScreen(
             // Aire suficiente para que el botón suba por encima de la barra flotante al
             // llegar al final. Sin esto queda medio tapado y parece cortado.
             Spacer(modifier = Modifier.height(LocalBottomBarInset.current + 12.dp))
+        }
+    }
+}
+
+@Composable
+private fun MeadowGuardianCard(
+    status: MeadowStatus,
+    discoveredCount: Int,
+    totalCount: Int,
+    onOpenBorregodex: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val nf = remember { NumberFormat.getIntegerInstance(Locale.forLanguageTag("es-CR")) }
+    ClayCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = colors.primaryContainer.copy(alpha = 0.86f),
+        padding = 16.dp,
+        elevation = 8.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GuardianSheepIllustration(
+                tier = status.tier,
+                modifier = Modifier.size(86.dp),
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = status.rankLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "${nf.format(status.strength)} fuerza",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onPrimaryContainer.copy(alpha = 0.85f),
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { status.progressToNext },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(ClayPillShape),
+                    color = colors.primary,
+                    trackColor = colors.surface.copy(alpha = 0.6f),
+                )
+                Text(
+                    text = status.nextRankStrength?.let {
+                        "Faltan ${nf.format((it - status.strength).coerceAtLeast(0L))} para subir de rango"
+                    } ?: "Rango máximo semanal alcanzado",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                )
+                Box(
+                    modifier = Modifier
+                        .clay(ClayPillShape, colors.surface, elevation = 3.dp)
+                        .clickable(onClick = onOpenBorregodex)
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = "Borregodex · $discoveredCount/$totalCount",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
         }
     }
 }

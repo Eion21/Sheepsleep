@@ -198,4 +198,79 @@ class SleepAnalysisTest {
         assertEquals(0, reporte.calmPart)
         assertEquals(0, reporte.interruptionsPart)
     }
+
+    @Test
+    fun `clasificacion relativa detecta mas calma frente a la media personal`() {
+        val baseline = StyleBaseline(
+            avgSosegada = 0.40f,
+            avgSonadora = 0.35f,
+            avgInquieta = 0.25f,
+            sampleCount = 5,
+        )
+        // 65 % sosegada (+25 % sobre la media), aunque no llega al 80 % absoluto de calma.
+        val buckets = (0 until 60).map { i ->
+            val score = when {
+                i < 39 -> 0
+                i < 42 -> 1
+                else -> 2
+            }
+            bucket(i, score)
+        }
+        val report = SleepAnalysis.analyze(
+            startMs = inicio,
+            endMs = inicio + 60L * 60_000,
+            buckets = buckets,
+            goalMinutes = 480,
+            baseline = baseline,
+        )
+
+        assertEquals(true, report.isRelativeStyle)
+        assertEquals(SleepStyle.SOSEGADA, report.style)
+    }
+
+    @Test
+    fun `buildSleepCurve interpola huecos y devuelve valores normalizados`() {
+        val buckets = listOf(
+            MovementBucket(startMs = 0L, score = 0),
+            MovementBucket(startMs = 30L * 60_000, score = 3),
+            MovementBucket(startMs = 59L * 60_000, score = 0),
+        )
+        val curve = SleepAnalysis.buildSleepCurve(0L, 60L * 60_000, buckets, targetPoints = 20)
+        assertEquals(20, curve.size)
+        assertEquals(true, curve.all { it in 0f..1f })
+        assertEquals(true, curve[10] > curve.first())
+    }
+
+    @Test
+    fun `estimateTimeToFallAsleep detecta el primer bloque tranquilo de 5 minutos`() {
+        val buckets = (0 until 12).map { bucket(it, 3) } + (12 until 45).map { bucket(it, 0) }
+        val minutes = SleepAnalysis.estimateTimeToFallAsleep(0L, buckets)
+        assertEquals(2, minutes)
+
+        // Con un único bucket score=2 justo antes del silencio, lo tolera dentro del bloque (110 s -> 1 min).
+        val withTolerated = (0 until 11).map { bucket(it, 3) } +
+            listOf(bucket(11, 2)) +
+            (12 until 45).map { bucket(it, 0) }
+        assertEquals(1, SleepAnalysis.estimateTimeToFallAsleep(0L, withTolerated))
+    }
+
+    @Test
+    fun `dos sesiones del mismo dia logico aplican tope diario de 100 puntos y detectan siesta`() {
+        val base = java.time.ZonedDateTime.of(
+            2026, 12, 30, 14, 0, 0, 0, java.time.ZoneId.of("America/Costa_Rica"),
+        ).toInstant().toEpochMilli()
+        val nap = SleepSession(id = 1, startMs = base, endMs = base + 120L * 60_000) // 2 h -> siesta
+        val main = SleepSession(id = 2, startMs = base + 8L * 3600_000, endMs = base + 16L * 3600_000) // 8 h
+        val all = listOf(nap, main)
+        val zone = java.time.ZoneId.of("America/Costa_Rica")
+
+        val napBreakdown = SleepAnalysis.evaluateDailyScore(nap, all, emptyList(), 480, zone)
+        val mainBreakdown = SleepAnalysis.evaluateDailyScore(main, all, emptyList(), 480, zone)
+
+        assertEquals(true, napBreakdown.isNap)
+        assertEquals(false, napBreakdown.isSecondSession)
+        assertEquals(false, mainBreakdown.isNap)
+        assertEquals(true, mainBreakdown.isSecondSession)
+        assertEquals(100, napBreakdown.effectiveScore + mainBreakdown.effectiveScore)
+    }
 }

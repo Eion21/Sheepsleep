@@ -54,7 +54,8 @@ private enum class SheepPhase { IDLE, ARRIVING, JUMPING, RESTING }
 fun AnimatedSheepCounterCard(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    subtitle: String = "Toca para contar ovejitas"
+    subtitle: String = "Toca para contar ovejitas",
+    onCountChanged: (Int) -> Unit = {},
 ) {
     var count by rememberSaveable { mutableIntStateOf(0) }
     var phase by remember { mutableStateOf(SheepPhase.IDLE) }
@@ -82,6 +83,7 @@ fun AnimatedSheepCounterCard(
                 // Solo cuenta el toque que arranca un ciclo; el resto ya es animación.
                 if (phase == SheepPhase.IDLE) {
                     count++
+                    onCountChanged(count)
                     phase = SheepPhase.ARRIVING
                 }
             }

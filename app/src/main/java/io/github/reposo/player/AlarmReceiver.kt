@@ -40,8 +40,13 @@ class AlarmReceiver : BroadcastReceiver() {
         }
 
         val settings = SettingsStore(app)
-        AlarmScheduler.rescheduleIfEnabled(app)
-        postAlarmNotification(app)
+        val smartWake = intent.getBooleanExtra(EXTRA_SMART_WAKE, false)
+        if (smartWake && settings.alarmEnabled) {
+            AlarmScheduler.scheduleNextDay(app, settings.alarmHour, settings.alarmMinute)
+        } else {
+            AlarmScheduler.rescheduleIfEnabled(app)
+        }
+        postAlarmNotification(app, smartWake)
 
         if (settings.alarmVibration) {
             vibrate(app)
@@ -112,7 +117,7 @@ class AlarmReceiver : BroadcastReceiver() {
         }, ContextCompat.getMainExecutor(app))
     }
 
-    private fun postAlarmNotification(context: Context) {
+    private fun postAlarmNotification(context: Context, smartWake: Boolean = false) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Alarma", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -131,10 +136,11 @@ class AlarmReceiver : BroadcastReceiver() {
             Intent(context, AlarmReceiver::class.java).setAction(ACTION_DISMISS),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val text = if (smartWake) "Despertar inteligente · fase ligera" else "Es hora de despertar"
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_sheep_sleep_a)
             .setContentTitle("Buenos días ☀️")
-            .setContentText("Es hora de despertar")
+            .setContentText(text)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOngoing(true)
@@ -176,9 +182,17 @@ class AlarmReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_DISMISS = "io.github.reposo.action.DISMISS_ALARM"
+        const val EXTRA_SMART_WAKE = "io.github.reposo.extra.SMART_WAKE"
         private const val CHANNEL_ID = "alarm"
         private const val ALARM_NOTIF_ID = 30
         private const val ALARM_FADE_MS = 60_000L
         private const val WAKE_LOCK_TIMEOUT_MS = 10_000L
+
+        fun triggerSmartAlarm(context: Context) {
+            val intent = Intent(context, AlarmReceiver::class.java).apply {
+                putExtra(EXTRA_SMART_WAKE, true)
+            }
+            context.sendBroadcast(intent)
+        }
     }
 }

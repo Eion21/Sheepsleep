@@ -27,7 +27,7 @@ object SleepExporter {
         buckets: List<MovementBucket> = emptyList(),
         goalMinutes: Int = SettingsStore.DEFAULT_SLEEP_GOAL_MINUTES,
     ): Uri {
-        val sb = StringBuilder("inicio,fin,duracion_min,puntaje,estilo,mezcla\n")
+        val sb = StringBuilder("inicio,fin,duracion_min,puntaje,estilo,mezcla,etiquetas,nota\n")
         sessions.forEach { s ->
             val end = s.endMs
             val minutes = if (end != null) (end - s.startMs) / 60_000 else 0
@@ -38,6 +38,8 @@ object SleepExporter {
                 .append(',').append(report?.takeIf { !it.tooShort }?.score?.toString() ?: "")
                 .append(',').append(report?.takeIf { !it.tooShort }?.style?.name ?: "")
                 .append(',').append(csvEscape(s.mixTitle ?: ""))
+                .append(',').append(csvEscape(s.tags ?: ""))
+                .append(',').append(csvEscape(s.note ?: ""))
                 .append('\n')
         }
         val file = File(exportDir(context), "reposo-sesiones.csv")
@@ -64,6 +66,8 @@ object SleepExporter {
                     put("puntaje", report?.takeIf { !it.tooShort }?.score ?: JSONObject.NULL)
                     put("estilo", report?.takeIf { !it.tooShort }?.style?.name ?: JSONObject.NULL)
                     put("mezcla", s.mixTitle ?: JSONObject.NULL)
+                    put("etiquetas", s.tags ?: JSONObject.NULL)
+                    put("nota", s.note ?: JSONObject.NULL)
                 },
             )
         }

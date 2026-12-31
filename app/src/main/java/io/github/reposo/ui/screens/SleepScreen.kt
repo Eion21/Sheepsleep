@@ -42,6 +42,7 @@ import kotlin.math.roundToInt
 import io.github.reposo.R
 import io.github.reposo.ui.LocalBottomBarInset
 import io.github.reposo.ui.stretchOverscroll
+import io.github.reposo.data.NightScene
 import io.github.reposo.data.SleepSession
 import io.github.reposo.ui.theme.ClayBackground
 import io.github.reposo.ui.theme.clay
@@ -69,6 +70,12 @@ fun SleepScreen(
     snoreActive: Boolean = false,
     snoreStartMs: Long = 0L,
     onSnoreToggle: () -> Unit = {},
+    meadowRankLabel: String? = null,
+    nightScene: NightScene = NightScene.PRADO_ESTRELLADO,
+    unlockedScenes: List<NightScene> = listOf(NightScene.PRADO_ESTRELLADO),
+    onSelectNightScene: (NightScene) -> Unit = {},
+    withinBedtimeWindow: Boolean = false,
+    smartAlarmWindowMinutes: Int = 0,
 ) {
     val colors = MaterialTheme.colorScheme
     val sleeping = active != null
@@ -153,8 +160,42 @@ fun SleepScreen(
                 }
             }
 
+            if (meadowRankLabel != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.primaryContainer.copy(alpha = 0.72f))
+                        .clickable {
+                            if (unlockedScenes.size > 1) {
+                                val idx = unlockedScenes.indexOfFirst { it == nightScene }.coerceAtLeast(0)
+                                onSelectNightScene(unlockedScenes[(idx + 1) % unlockedScenes.size])
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "$meadowRankLabel · ${nightScene.title}",
+                        color = colors.onPrimaryContainer,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            if (!sleeping && withinBedtimeWindow) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Dentro de tu ventana · ¡Ganarás sello hoy! ⭐",
+                    color = colors.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
             Spacer(
-                modifier = Modifier.height(35.dp)
+                modifier = Modifier.height(24.dp)
             )
 
             // ESTADO DE SUEÑO
@@ -298,6 +339,7 @@ fun SleepScreen(
                 enabled = alarmEnabled,
                 hour = alarmHour,
                 minute = alarmMinute,
+                smartAlarmWindowMinutes = smartAlarmWindowMinutes,
                 onChange = onAlarmChange,
             )
 
@@ -628,6 +670,7 @@ fun AlarmSelector(
     hour: Int,
     minute: Int,
     onChange: (Int?, Int?) -> Unit,
+    smartAlarmWindowMinutes: Int = 0,
 ) {
     val context = LocalContext.current
 
@@ -665,7 +708,12 @@ fun AlarmSelector(
                 fontSize = 15.sp,
             )
             Text(
-                text = if (enabled) "%02d:%02d".format(hour, minute) else "Sin alarma",
+                text = when {
+                    enabled && smartAlarmWindowMinutes > 0 ->
+                        "%02d:%02d · inteligente %d min".format(hour, minute, smartAlarmWindowMinutes)
+                    enabled -> "%02d:%02d".format(hour, minute)
+                    else -> "Sin alarma"
+                },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
             )

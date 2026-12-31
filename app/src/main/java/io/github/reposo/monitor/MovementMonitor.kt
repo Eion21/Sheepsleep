@@ -59,6 +59,9 @@ object MovementMonitor : SensorEventListener {
     private var count = 0
     private val pending = mutableListOf<MovementBucket>()
 
+    @Volatile
+    var onBucketClosed: ((MovementBucket) -> Unit)? = null
+
     fun start(context: Context) {
         if (running) return
         val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -149,6 +152,7 @@ object MovementMonitor : SensorEventListener {
             }
             val bucket = MovementBucket(startMs = bucketStartMs, score = score)
             synchronized(pendingLock) { pending.add(bucket) }
+            onBucketClosed?.invoke(bucket)
         }
         bucketStartMs = now
         sum = 0f

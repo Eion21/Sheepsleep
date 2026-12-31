@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -48,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.reposo.data.RegularityGrade
+import io.github.reposo.data.WeekStampCardState
 import io.github.reposo.player.Preset
 import io.github.reposo.player.Presets
 import io.github.reposo.ui.LocalBottomBarInset
@@ -55,6 +60,8 @@ import io.github.reposo.ui.stretchOverscroll
 import io.github.reposo.ui.theme.ClayBackground
 import io.github.reposo.ui.theme.ClayButton
 import io.github.reposo.ui.theme.ClayCard
+import io.github.reposo.ui.theme.ClayChip
+import io.github.reposo.ui.theme.ClayPillShape
 import io.github.reposo.ui.theme.ReposoTheme
 import io.github.reposo.ui.theme.ReposoThemeMode
 import io.github.reposo.ui.theme.clay
@@ -74,6 +81,12 @@ fun RoutineScreen(
     onAlarmChange: (Int?, Int?) -> Unit = { _, _ -> },
     autoMonitor: Boolean = true,
     onAutoMonitorChange: (Boolean) -> Unit = {},
+    smartAlarmWindowMinutes: Int = 15,
+    onSmartAlarmWindowChange: (Int) -> Unit = {},
+    stampCard: WeekStampCardState? = null,
+    regularityGrade: RegularityGrade? = null,
+    windDownBonusEarnedToday: Boolean = false,
+    onWindDownCompleted: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -117,6 +130,18 @@ fun RoutineScreen(
                 )
             }
 
+            if (stampCard != null) {
+                item {
+                    BedtimeStampCard(
+                        bedtimeHour = bedtimeHour,
+                        bedtimeMinute = bedtimeMinute,
+                        stampCard = stampCard,
+                        regularityGrade = regularityGrade,
+                        onEditBedtime = ::pickBedtime,
+                    )
+                }
+            }
+
             item {
                 ClayCard(Modifier.fillMaxWidth(), padding = 0.dp) {
                     ScheduleRow(
@@ -140,6 +165,27 @@ fun RoutineScreen(
                             if (on) pickAlarm() else onAlarmChange(null, null)
                         },
                     )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Ventana inteligente",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(0 to "Exacta", 15 to "15 min", 30 to "30 min").forEach { (mins, label) ->
+                                ClayChip(
+                                    text = label,
+                                    selected = smartAlarmWindowMinutes == mins,
+                                    onClick = { onSmartAlarmWindowChange(mins) },
+                                )
+                            }
+                        }
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                     ListItem(
                         headlineContent = { Text("Monitor de sueño", color = MaterialTheme.colorScheme.onSurface) },
@@ -165,7 +211,10 @@ fun RoutineScreen(
 
             item {
                 Section("Afloja la tensión") {
-                    BreathingExerciseCard()
+                    BreathingExerciseCard(
+                        bonusEarnedToday = windDownBonusEarnedToday,
+                        onCycleCompleted = onWindDownCompleted,
+                    )
                 }
             }
             item {
@@ -212,7 +261,113 @@ private fun ScheduleRow(
 }
 
 @Composable
-private fun BreathingExerciseCard() {
+private fun BedtimeStampCard(
+    bedtimeHour: Int,
+    bedtimeMinute: Int,
+    stampCard: WeekStampCardState,
+    regularityGrade: RegularityGrade?,
+    onEditBedtime: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    ClayCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onEditBedtime,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Cartilla de hora de dormir",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Meta %02d:%02d · ventana -90 a +30 min".format(bedtimeHour, bedtimeMinute),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clay(ClayPillShape, colors.primaryContainer, elevation = 3.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = regularityGrade?.let { "${it.letter} · ${it.label}" } ?: "Ritmo —",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                stampCard.days.forEach { day ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        day.stamped -> colors.primary
+                                        day.isToday -> colors.primaryContainer
+                                        else -> colors.surfaceVariant
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (day.stamped) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = "Sello ganado",
+                                    tint = colors.onPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            } else {
+                                Text(
+                                    text = day.dayLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (day.isToday) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Text(
+                            text = day.dayLabel,
+                            fontSize = 10.sp,
+                            color = if (day.isToday) colors.primary else colors.onSurfaceVariant,
+                            fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Normal,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = "Semana: ${stampCard.weeklyCount} / 7 sellos · Cartillas completas: ${stampCard.completedCards} (+1 500 fuerza/sello)",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BreathingExerciseCard(
+    bonusEarnedToday: Boolean = false,
+    onCycleCompleted: () -> Unit = {},
+) {
     var running by remember { mutableStateOf(false) }
     var phaseText by remember { mutableStateOf("Respiración 4-7-8") }
     var secondsLeft by remember { mutableIntStateOf(0) }
@@ -249,6 +404,7 @@ private fun BreathingExerciseCard() {
                     delay(1_000L)
                 }
             }
+            onCycleCompleted()
         }
     }
 
@@ -287,7 +443,11 @@ private fun BreathingExerciseCard() {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = if (running) "Sigue el círculo a tu ritmo" else "Calma la mente antes de dormir",
+                    text = when {
+                        running -> "Sigue el círculo a tu ritmo"
+                        bonusEarnedToday -> "Bonus +500 activo hoy"
+                        else -> "Completa 1 ciclo para +500 fuerza"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

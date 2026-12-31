@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import io.github.reposo.BuildConfig
 import io.github.reposo.data.AppUpdateChecker
 import io.github.reposo.data.MovementBucket
+import io.github.reposo.data.NightScene
 import io.github.reposo.data.SettingsStore
 import io.github.reposo.data.SleepExporter
 import io.github.reposo.data.SleepSession
@@ -36,6 +37,7 @@ import io.github.reposo.ui.stretchOverscroll
 import io.github.reposo.ui.theme.ClayBackground
 import io.github.reposo.ui.theme.ClayButton
 import io.github.reposo.ui.theme.ClayCard
+import io.github.reposo.ui.theme.ClayChip
 import io.github.reposo.ui.theme.ClayOutlineButton
 import io.github.reposo.ui.theme.ClayPillShape
 import io.github.reposo.ui.theme.ClaySlider
@@ -57,6 +59,11 @@ fun SettingsScreen(
     snoreClips: List<SnoreClip> = emptyList(),
     movementBuckets: List<MovementBucket> = emptyList(),
     onClearAllData: (() -> Unit)? = null,
+    smartAlarmWindowMinutes: Int = 15,
+    onSmartAlarmWindowChange: (Int) -> Unit = {},
+    nightSceneId: String = NightScene.PRADO_ESTRELLADO.id,
+    discoveredPosesCount: Int = 0,
+    onSelectNightScene: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val settings = remember { SettingsStore(context) }
@@ -303,17 +310,22 @@ fun SettingsScreen(
         }
         item {
             ClayCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // El sonido de alarma y el "despertar suave" eran estado local sin
-                    // efecto: la alarma siempre usa el mismo tono y la ventana de despertar
-                    // no está implementada. Se muestran como información, no como control.
-                    Text("Aviso de alarma", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Ventana de despertar inteligente", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                     Text(
-                        "La alarma suena con un tono suave y aumenta poco a poco. " +
-                            "Se programa en Dormir → Despertar.",
+                        "Si detecta sueño ligero dentro de la ventana antes de tu alarma, te despierta suavemente.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp
+                        fontSize = 13.sp,
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "Exacta", 15 to "15 min", 30 to "30 min").forEach { (mins, label) ->
+                            ClayChip(
+                                text = label,
+                                selected = smartAlarmWindowMinutes == mins,
+                                onClick = { onSmartAlarmWindowChange(mins) },
+                            )
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Vibración", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
@@ -324,7 +336,7 @@ fun SettingsScreen(
                                 alarmVibration = it
                                 settings.alarmVibration = it
                             },
-                            colors = claySwitchColors()
+                            colors = claySwitchColors(),
                         )
                     }
                 }
@@ -337,7 +349,7 @@ fun SettingsScreen(
         }
         item {
             ClayCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Tema visual", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ReposoThemeMode.entries.chunked(2).forEach { modes ->
@@ -352,8 +364,50 @@ fun SettingsScreen(
                                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
+                    Text("Escena del modo noche", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NightScene.entries.forEach { scene ->
+                            val unlocked = scene.isUnlocked(discoveredPosesCount)
+                            val selected = scene.id == nightSceneId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = unlocked) { onSelectNightScene(scene.id) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (unlocked) scene.title else "🔒 ${scene.title}",
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else if (unlocked) MaterialTheme.colorScheme.onSurface
+                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                    )
+                                    Text(
+                                        text = if (unlocked) scene.subtitle
+                                        else "Descubre ${scene.requiredPoses} posturas en el Borregodex",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                                if (selected) {
+                                    Text(
+                                        text = "Activa",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
                                     )
                                 }
                             }
