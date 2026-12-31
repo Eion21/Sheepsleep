@@ -6,12 +6,12 @@
 
 **Sleep and relaxation for Android. Free, open source, 100 % local.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.3.0-blue?style=flat-square)](https://github.com/Eion21/Sheepsleep/releases)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.4.0-blue?style=flat-square)](https://github.com/Eion21/Sheepsleep/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![Licencia](https://img.shields.io/badge/licencia-MIT-green?style=flat-square)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-66%20passing-brightgreen?style=flat-square)](#pruebas)
+[![Tests](https://img.shields.io/badge/tests-87%20passing-brightgreen?style=flat-square)](#pruebas)
 
 [Español](#español) · [English](#english)
 
@@ -42,15 +42,16 @@ Sin cuentas · Sin nube · Sin servicios de Google · Sin anuncios
 
 | Área | Qué ofrece |
 | --- | --- |
-| 🎧 **Mezclas** | Ocho sonidos en capas con volumen independiente. Cada capa usa su propio `ExoPlayer` dentro de un servicio en segundo plano con notificación. |
-| 🌙 **Dormir** | Salvapantallas nocturno con reloj, luna animada y tus mezclas. Mantiene la pantalla encendida y oculta las barras del sistema. |
-| 🐑 **Ovejitas** | Contador para conciliar el sueño: la oveja salta de derecha a izquierda de la tarjeta y el número se anima al sumar. |
-| 📊 **Estadísticas** | Noches registradas, actividad reciente, calendario de sueño de 12 semanas, hipnograma por fases y puntaje de 0 a 100 con estilo de la noche. |
-| 🌅 **Reporte de la mañana** | Al detener la noche: puntaje, estilo de la borrega (sosegada, soñadora o inquieta) y desglose, todo calculado en el dispositivo. |
+| 🎧 **Mezclas** | Ocho sonidos en capas con volumen independiente. Cada capa usa su propio `ExoPlayer` dentro de un servicio en segundo plano con notificación y fundidos fiables con la pantalla apagada. |
+| 🌙 **Dormir** | Salvapantallas nocturno con 4 escenas desbloqueables, reloj, luna animada, detección boca abajo y deslizador para despertar. |
+| 🐑 **Ovejitas y Prado** | Contador para conciliar el sueño, respiración 4-7-8 y **Prado semanal** con una Oveja Guardiana (`Básico 1` → `Maestro 5`) que crece con tu descanso. |
+| 📘 **Borregodex** | Colección de 24 posturas originales de ovejas (sosegada, soñadora e inquieta, 1★–4★) que se descubren según tu Poder de Descanso. |
+| 📊 **Estadísticas** | Noches y siestas (tope diario de 100 pts), actividad reciente, calendario de 12 semanas, curva continua de 3 bandas, ritmo semanal (`S`–`D`) y detalle de cada sesión con etiquetas y notas. |
+| 🌅 **Investigación Matutina** | Flujo de 3 pasos al despertar: curva continua y sello ganado, puntaje animado con Poder de Descanso (clasificación relativa al historial) y revelado de borregas. |
 | 🎙️ **Ronquidos** | Grabación activada por volumen: guarda solo lo que suena fuerte, no toda la noche. |
-| 🛏️ **Movimiento** | Acelerómetro con buckets de 10 s para estimar fases y momentos inquietos. |
-| ⏰ **Despertador** | Alarma exacta con reintento tras reinicio. |
-| 📤 **Tus datos** | Exportación en CSV o JSON y borrado total desde Ajustes. |
+| 🛏️ **Movimiento** | Acelerómetro con buckets de 10 s para estimar fases, tiempo hasta dormirse y momentos inquietos. |
+| ⏰ **Rutina y alarma inteligente** | Recordatorio y cartilla semanal de hora de dormir (`-90` a `+30 min`), alarma exacta con `setAlarmClock` y ventana inteligente opcional (15 / 30 min). |
+| 📤 **Tus datos** | Exportación en CSV o JSON (incluye puntaje, estilo, etiquetas y notas) y borrado total desde Ajustes. |
 
 **Diseño**: tema propio *claymorphism* — superficies mates con luz cálida, grano de
 plastilina, controles que se hunden al pulsarlos y rebote al soltar. Temas claro,
@@ -130,7 +131,7 @@ validado con SHA-256 antes de publicar cada archivo.
 ./gradlew :app:testDebugUnitTest
 ```
 
-66 pruebas centradas en lo que puede afectar al usuario:
+87 pruebas centradas en lo que puede afectar al usuario:
 
 | Archivo | Qué comprueba |
 | --- | --- |
@@ -139,8 +140,13 @@ validado con SHA-256 antes de publicar cada archivo.
 | `CatalogValidationTest` | Las entradas inválidas del catálogo (rutas, extensiones, hashes) se descartan. |
 | `ClipRetentionTest` | La retención configurada se persiste y acota; el corte de limpieza la respeta. |
 | `SleepGoalTest` | El objetivo de sueño (8 h por defecto) se persiste y recorta a un rango válido. |
+| `SettingsAndMixStoreTest` | Persistencia de ajustes de alarma/recordatorio y limpieza completa de `MixStore`. |
 | `SleepSessionDaoTest` | Las sesiones atascadas se cierran con tope de duración y sin tocar las cerradas. |
-| `SleepAnalysisTest` | El puntaje 0–100 y el estilo de la noche se calculan según lo prometido. |
+| `Migration3To4Test` | La migración de Room `3 -> 4` conserva datos previos y habilita sellos, notas y Borregodex. |
+| `SleepAnalysisTest` | Puntaje 0–100, estilo relativo, curva suave, tiempo hasta dormirse, sesiones cortas y tope diario con siestas. |
+| `BedtimeStampsTest` | Corte lógico a las 04:00, cruce de medianoche, cartilla semanal y grado de regularidad (`S`–`D`). |
+| `MeadowAndBorregodexTest` | Fuerza semanal, progresión de rangos, descubrimiento determinista del Borregodex y desbloqueo de escenas. |
+| `SmartAlarmEvaluatorTest` | Ventana inteligente, sueño ligero frente a profundo y protección contra doble disparo. |
 | `SleepTrackingBootReceiverTest` | Tras reiniciar, el seguimiento solo se reanuda si quedó una noche abierta. |
 | `SoundCatalogTest` | Los sonidos sin archivo no aparecen en la lista y todo lo listado se puede reproducir. |
 | `SnoreDetectorTest` | El silencio no dispara grabaciones, un pico aislado tampoco y un sonido sostenido abre y cierra el clip. |
@@ -208,15 +214,16 @@ without sending a single byte to a server.
 
 | Area | What it does |
 | --- | --- |
-| 🎧 **Sound mixer** | Eight layered sounds with independent volume. Each layer runs on its own `ExoPlayer` inside a foreground service, so audio keeps playing with the screen off. |
-| 🌙 **Night mode** | A screensaver with a clock, an animated moon and your mixes. Keeps the screen on and hides the system bars. |
-| 🐑 **Sheep counter** | Count sheep to fall asleep: a sheep hops across the card and the number animates on each tap. |
-| 📊 **Statistics** | Logged nights, recent activity, a 12-week sleep calendar, a hypnogram built from movement, and a 0–100 sleep score with a night style. |
-| 🌅 **Morning report** | When you stop the night: score, sheep style (calm, dreamy or restless) and a breakdown, computed entirely on device. |
+| 🎧 **Sound mixer** | Eight layered sounds with independent volume. Each layer runs on its own `ExoPlayer` inside a foreground service, with reliable screen-off fades. |
+| 🌙 **Night mode** | A screensaver with 4 unlockable scenes, a clock, an animated moon, face-down dimming and a slide-to-wake bar. |
+| 🐑 **Sheep & Meadow** | Sheep counter, 4-7-8 breathing exercise, and a weekly **Guardian Sheep** (`Básico 1` → `Maestro 5`) powered by your sleep. |
+| 📘 **Borregodex** | 24 original clay sheep sleep poses (calm, dreamy and restless, 1★–4★) unlocked with your Drowsy Power. |
+| 📊 **Statistics** | Logged nights and naps (100-pt daily cap), recent activity, 12-week calendar, continuous 3-band sleep curve, weekly rhythm (`S`–`D`), and session details with tags and notes. |
+| 🌅 **Morning research** | A 3-step morning flow: sleep curve and bedtime stamp, animated score and Drowsy Power (relative baseline style), and pose reveals. |
 | 🎙️ **Snore detection** | Volume-triggered recording: only loud passages are saved, not the whole night. |
-| 🛏️ **Movement tracking** | Accelerometer sampled into 10-second buckets to estimate sleep phases and restless moments. |
-| ⏰ **Alarm** | Exact alarm that survives reboots. |
-| 📤 **Your data** | Export to CSV or JSON, or delete everything from Settings. |
+| 🛏️ **Movement tracking** | Accelerometer sampled into 10-second buckets to estimate sleep stages, sleep latency and restless moments. |
+| ⏰ **Routine & smart alarm** | Bedtime reminder and weekly stamp card (`-90` to `+30 min`), exact `setAlarmClock` alarm, and optional smart wake window (15 / 30 min). |
+| 📤 **Your data** | Export to CSV or JSON (including score, style, tags and notes), or delete everything from Settings. |
 
 ### Design
 
@@ -259,9 +266,11 @@ and normalizes to about −20 dBFS so layers can be mixed without clipping.
 ./gradlew :app:testDebugUnitTest
 ```
 
-66 unit tests covering version comparison, download integrity (SHA-256), catalog
-validation, clip retention, sleep scoring, session recovery, sound availability
-and snore detection.
+87 unit tests covering version comparison, download integrity (SHA-256), catalog
+validation, clip retention, settings/mix persistence, Room `3 -> 4` migration,
+sleep scoring and relative baseline, bedtime stamps and regularity, weekly meadow
+and Borregodex discovery, smart wake window evaluation, session recovery, sound
+availability and snore detection.
 
 ### License
 
