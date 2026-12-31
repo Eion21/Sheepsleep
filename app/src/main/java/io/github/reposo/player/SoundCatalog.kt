@@ -38,7 +38,15 @@ object SoundCatalog {
             val list = mutableListOf<Sound>()
             for (i in 0 until json.length()) {
                 val obj = json.getJSONObject(i)
-                list.add(Sound(obj.getString("id"), obj.getString("label"), null, obj.getString("path")))
+                list.add(
+                    Sound(
+                        id = obj.getString("id"),
+                        label = obj.getString("label"),
+                        rawName = null,
+                        filePath = obj.getString("path"),
+                        category = "Propios",
+                    ),
+                )
             }
             list
         } catch (_: Exception) {
@@ -46,18 +54,19 @@ object SoundCatalog {
         }
     }
 
-    fun addCustomSound(context: Context, label: String, uri: Uri) {
+    fun addCustomSound(context: Context, label: String, uri: Uri): Boolean {
         val id = "custom_${System.currentTimeMillis()}"
         val destDir = File(context.filesDir, "custom_audio").apply { mkdirs() }
         val destFile = File(destDir, "$id.audio")
-        try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
+        return try {
+            val input = context.contentResolver.openInputStream(uri) ?: return false
+            input.use { source ->
                 destFile.outputStream().use { output ->
-                    input.copyTo(output)
+                    source.copyTo(output)
                 }
             }
             val current = getCustomSounds(context).toMutableList()
-            current.add(Sound(id, label, null, destFile.absolutePath))
+            current.add(Sound(id, label, null, destFile.absolutePath, category = "Propios"))
             val json = JSONArray()
             current.forEach { s ->
                 val obj = JSONObject()
@@ -67,7 +76,11 @@ object SoundCatalog {
                 json.put(obj)
             }
             customSoundsFile(context).writeText(json.toString())
-        } catch (_: Exception) {}
+            true
+        } catch (_: Exception) {
+            destFile.delete()
+            false
+        }
     }
 
     fun all(context: Context): List<Sound> {

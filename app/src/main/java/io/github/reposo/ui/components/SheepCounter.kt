@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -55,7 +56,7 @@ fun AnimatedSheepCounterCard(
     enabled: Boolean = true,
     subtitle: String = "Toca para contar ovejitas"
 ) {
-    var count by remember { mutableIntStateOf(0) }
+    var count by rememberSaveable { mutableIntStateOf(0) }
     var phase by remember { mutableStateOf(SheepPhase.IDLE) }
 
     // El ciclo avanza solo: aparecer, saltar, dormirse y desvanecerse no piden más toques.
@@ -149,17 +150,20 @@ private fun SheepStage(phase: SheepPhase, onJumpDone: () -> Unit) {
         Fence(Modifier.align(Alignment.BottomCenter))
         AnimatedVisibility(
             visible = phase != SheepPhase.IDLE,
+            modifier = Modifier.fillMaxSize(),
             enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.8f, animationSpec = tween(240)),
             exit = fadeOut(tween(220)) + scaleOut(targetScale = 0.8f, animationSpec = tween(220)),
         ) {
-            when (phase) {
-                SheepPhase.ARRIVING ->
-                    SleepingSheep(R.drawable.oveja1, Modifier.align(Alignment.BottomEnd))
-                SheepPhase.JUMPING ->
-                    JumpingSheep(onDone = onJumpDone)
-                // RESTING y el IDLE del desvanecido: la oveja ya dormida a la izquierda.
-                else ->
-                    SleepingSheep(R.drawable.oveja3, Modifier.align(Alignment.BottomStart))
+            Box(Modifier.fillMaxSize()) {
+                when (phase) {
+                    SheepPhase.ARRIVING ->
+                        SleepingSheep(R.drawable.oveja1, Modifier.align(Alignment.BottomEnd))
+                    SheepPhase.JUMPING ->
+                        JumpingSheep(onDone = onJumpDone)
+                    // RESTING y el IDLE del desvanecido: la oveja ya dormida a la izquierda.
+                    else ->
+                        SleepingSheep(R.drawable.oveja3, Modifier.align(Alignment.BottomStart))
+                }
             }
         }
     }

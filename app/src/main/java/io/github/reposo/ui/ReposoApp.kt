@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,7 +76,11 @@ import io.github.reposo.data.SleepViewModel
 import io.github.reposo.monitor.SleepTrackingService
 import io.github.reposo.monitor.SnoreService
 import io.github.reposo.player.AlarmScheduler
+import io.github.reposo.player.BedtimeReminderScheduler
+import io.github.reposo.player.MixStore
 import io.github.reposo.player.PlayerViewModel
+import io.github.reposo.player.Preset
+import io.github.reposo.player.Presets
 import io.github.reposo.ui.screens.HomeScreen
 import io.github.reposo.ui.screens.MorningReportDialog
 import io.github.reposo.ui.screens.NightScreensaver
@@ -111,8 +117,10 @@ fun ReposoApp(
 ) {
     val nav = rememberNavController()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    val showBottomBar = route == null || Destination.entries.any { it.route == route }
     val player by playerVm.state.collectAsStateWithLifecycle()
     val lastMix by playerVm.lastMix.collectAsStateWithLifecycle()
+    val sleepTimerMinutes by playerVm.sleepTimerMinutes.collectAsStateWithLifecycle()
     val sessions by sleepVm.sessions.collectAsStateWithLifecycle()
     val snoreClips by sleepVm.snoreClips.collectAsStateWithLifecycle()
     val movementBuckets by sleepVm.movementBuckets.collectAsStateWithLifecycle()
@@ -123,20 +131,24 @@ fun ReposoApp(
     // Alto de la barra flotante; se mide en el sitio y se publica a las pantallas.
     var bottomBarInset by remember { mutableStateOf(0.dp) }
     val settingsStore = remember { SettingsStore(context) }
+    val mixStore = remember { MixStore(context) }
     var alarmEnabled by remember { mutableStateOf(settingsStore.alarmEnabled) }
     var alarmHour by remember { mutableStateOf(settingsStore.alarmHour) }
     var alarmMinute by remember { mutableStateOf(settingsStore.alarmMinute) }
+    var bedtimeEnabled by remember { mutableStateOf(settingsStore.bedtimeReminderEnabled) }
+    var bedtimeHour by remember { mutableStateOf(settingsStore.bedtimeHour) }
+    var bedtimeMinute by remember { mutableStateOf(settingsStore.bedtimeMinute) }
+    var autoMonitor by remember { mutableStateOf(settingsStore.autoMonitor) }
+    var soundEnabled by remember { mutableStateOf(settingsStore.sleepSoundEnabled) }
 
     var snoreActive by remember { mutableStateOf(settingsStore.snoreActive) }
     var snoreStartMs by remember { mutableStateOf(settingsStore.snoreStartMs) }
 
     // El muestreo de movimiento vive en SleepTrackingService (servicio en primer
     // plano): sobrevive a cerrar la app, a Doze y a reiniciar el teléfono. Aquí solo
-    // se sincroniza: si al abrir hay una sesión abierta el servicio arranca, y cuando
-    // la noche se cierra se detiene. Antes el monitor vivía en esta Activity y moría
-    // con ella, así que cerrar la app a mitad de noche borraba el resto de la noche.
-    LaunchedEffect(active != null) {
-        if (active != null) {
+    // se sincroniza con el estado de la sesión y el ajuste de monitor automático.
+    LaunchedEffect(active != null, autoMonitor) {
+        if (active != null && autoMonitor) {
             SleepTrackingService.start(context)
         } else {
             SleepTrackingService.stop(context)
@@ -145,14 +157,44 @@ fun ReposoApp(
 
     // Salvapantallas nocturno: se abre al empezar la noche y se cierra con "Salir"
     // sin detener la sesión (el sueño sigue registrándose de fondo).
-    var nightMode by remember { mutableStateOf(false) }
+    var nightMode by rememberSaveable { mutableStateOf(false) }
+
+    fun updateAlarm(h: Int?, m: Int?) {
+        if (h == null || m == null) {
+            alarmEnabled = false
+            settingsStore.alarmEnabled = false
+            AlarmScheduler.cancel(context)
+        } else {
+            alarmEnabled = true
+            alarmHour = h
+            alarmMinute = m
+            settingsStore.alarmEnabled = true
+            settingsStore.alarmHour = h
+            settingsStore.alarmMinute = m
+            AlarmScheduler.schedule(context, h, m)
+        }
+    }
+
+    fun updateBedtime(enabled: Boolean, h: Int, m: Int) {
+        bedtimeEnabled = enabled
+        bedtimeHour = h
+        bedtimeMinute = m
+        settingsStore.bedtimeReminderEnabled = enabled
+        settingsStore.bedtimeHour = h
+        settingsStore.bedtimeMinute = m
+        if (enabled) {
+            BedtimeReminderScheduler.schedule(context, h, m)
+        } else {
+            BedtimeReminderScheduler.cancel(context)
+        }
+    }
 
     fun startSnore() {
         if (settingsStore.snoreStartMs == 0L) {
             settingsStore.snoreStartMs = System.currentTimeMillis()
         }
         SnoreService.start(context)
-        snoreActive = true
+        snoreActive = settingsStore.snoreActive
         snoreStartMs = settingsStore.snoreStartMs
     }
 
@@ -168,22 +210,13 @@ fun ReposoApp(
     }
 
     /**
-     * Arranca la noche y, si falta, pide el micrófono.
-     *
-     * El permiso se pedía solo al tocar "Grabar ronquidos", así que quien empezaba la
-     * noche desde el botón grande nunca lo veía y la grabación quedaba silenciosamente
-     * desactivada. Ahora se pide en el momento en que tiene sentido: al empezar.
-     */
-    /**
-     * Arranca la noche, la reproducción y la grabación de ronquidos.
-     *
-     * Antes, si el permiso ya estaba concedido no se llamaba a [startSnore]: la
-     * grabación solo arrancaba en la primera concesión. A partir de la segunda noche
-     * el micrófono quedaba apagado en silencio, sin clips ni aviso.
+     * Arranca la noche, la reproducción (si está activa) y la grabación de ronquidos.
      */
     fun startNight() {
-        sleepVm.start(lastMix?.title)
-        playerVm.playLast()
+        sleepVm.start(lastMix?.title ?: Presets.all.first().title)
+        if (soundEnabled) {
+            playerVm.playLast()
+        }
         nightMode = true
 
         when {
@@ -206,9 +239,10 @@ fun ReposoApp(
         }
     }
 
-    // Las alarmas sobreviven al proceso, pero no a un reinicio: reprogramar al abrir.
+    // Las alarmas y recordatorios sobreviven al proceso, pero no a un reinicio: reprogramar al abrir.
     remember {
         AlarmScheduler.rescheduleIfEnabled(context)
+        BedtimeReminderScheduler.rescheduleIfEnabled(context)
         true
     }
 
@@ -216,21 +250,23 @@ fun ReposoApp(
         if (active == null) nightMode = false
     }
 
-    // Reporte de la mañana: cuando la sesión activa se cierra, se busca esa noche en
-    // la BD (no en el flow, que puede llegar desfasado un frame) y se muestra su
-    // resumen una sola vez.
+    // Reporte de la mañana: cuando la sesión activa se cierra, se consulta la sesión y
+    // sus buckets directamente en Room para no depender del estado en memoria.
     var morningReport by remember { mutableStateOf<Pair<SleepSession, NightReport>?>(null) }
-    var lastActiveId by remember { mutableLongStateOf(0L) }
+    var lastActiveId by rememberSaveable { mutableLongStateOf(0L) }
     LaunchedEffect(active) {
         val current = active
         if (current != null) {
             lastActiveId = current.id
         } else if (lastActiveId != 0L) {
-            val finished = ReposoDatabase.get(context).sleepSessions().byId(lastActiveId)
-            if (finished?.endMs != null) {
-                val goal = SettingsStore(context).sleepGoalMinutes
+            val db = ReposoDatabase.get(context)
+            val finished = db.sleepSessions().byId(lastActiveId)
+            val endMs = finished?.endMs
+            if (finished != null && endMs != null) {
+                val sessionBuckets = db.movementBuckets().forRange(finished.startMs, endMs)
+                val goal = settingsStore.sleepGoalMinutes
                 morningReport = finished to SleepAnalysis.analyze(
-                    finished.startMs, finished.endMs!!, movementBuckets, goal,
+                    finished.startMs, endMs, sessionBuckets, goal,
                 )
             }
             lastActiveId = 0L
@@ -241,6 +277,19 @@ fun ReposoApp(
         if (route != Destination.Sleep.route) nightMode = false
     }
 
+    val nightMixes = remember(nightMode, lastMix) {
+        val savedAsPresets = mixStore.loadMixes().mapIndexed { idx, mix ->
+            Preset(
+                id = "saved_${idx}_${mix.title}",
+                title = mix.title,
+                subtitle = "${mix.layers.size} sonido(s)",
+                goal = "",
+                layers = mix.layers,
+            )
+        }
+        (savedAsPresets + Presets.all).distinctBy { it.title }
+    }
+
     // El fondo envuelve todo. Sin Scaffold: su bottomBar reservaba una franja opaca y el
     // contenido se cortaba en seco contra ese borde (el "cuadro" que recortaba tarjetas y
     // botones). Ahora la barra flota encima y el contenido pasa por detrás.
@@ -248,7 +297,7 @@ fun ReposoApp(
         Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(
                 LocalOverscrollConfiguration provides null,
-                LocalBottomBarInset provides bottomBarInset,
+                LocalBottomBarInset provides if (showBottomBar) bottomBarInset else 0.dp,
             ) {
                 NavHost(
                     nav,
@@ -270,7 +319,22 @@ fun ReposoApp(
                         )
                     }
                     composable(Destination.Routine.route) {
-                        RoutineScreen(onPlayPreset = { playerVm.playMix(it.title, it.layers) })
+                        RoutineScreen(
+                            onPlayPreset = { playerVm.playMix(it.title, it.layers) },
+                            bedtimeEnabled = bedtimeEnabled,
+                            bedtimeHour = bedtimeHour,
+                            bedtimeMinute = bedtimeMinute,
+                            onBedtimeChange = ::updateBedtime,
+                            alarmEnabled = alarmEnabled,
+                            alarmHour = alarmHour,
+                            alarmMinute = alarmMinute,
+                            onAlarmChange = ::updateAlarm,
+                            autoMonitor = autoMonitor,
+                            onAutoMonitorChange = { enabled ->
+                                autoMonitor = enabled
+                                settingsStore.autoMonitor = enabled
+                            },
+                        )
                     }
                     composable(Destination.Sleep.route) {
                         SleepScreen(
@@ -280,27 +344,21 @@ fun ReposoApp(
                             onStop = {
                                 sleepVm.stop()
                                 playerVm.pause()
+                                snoreActive = false
+                                snoreStartMs = 0L
                             },
                             onOpenNightMode = { nightMode = true },
+                            selectedTimerMinutes = sleepTimerMinutes,
                             onTimerSelected = playerVm::setSleepTimer,
+                            soundEnabled = soundEnabled,
+                            onSoundEnabledChange = { enabled ->
+                                soundEnabled = enabled
+                                settingsStore.sleepSoundEnabled = enabled
+                            },
                             alarmEnabled = alarmEnabled,
                             alarmHour = alarmHour,
                             alarmMinute = alarmMinute,
-                            onAlarmChange = { h, m ->
-                                if (h == null || m == null) {
-                                    alarmEnabled = false
-                                    settingsStore.alarmEnabled = false
-                                    AlarmScheduler.cancel(context)
-                                } else {
-                                    alarmEnabled = true
-                                    alarmHour = h
-                                    alarmMinute = m
-                                    settingsStore.alarmEnabled = true
-                                    settingsStore.alarmHour = h
-                                    settingsStore.alarmMinute = m
-                                    AlarmScheduler.schedule(context, h, m)
-                                }
-                            },
+                            onAlarmChange = ::updateAlarm,
                             snoreActive = snoreActive,
                             snoreStartMs = snoreStartMs,
                             onSnoreToggle = {
@@ -310,11 +368,7 @@ fun ReposoApp(
                                     snoreStartMs = 0
                                     settingsStore.snoreActive = false
                                     settingsStore.snoreStartMs = 0
-                                } else if (android.Manifest.permission.RECORD_AUDIO.let {
-                                        androidx.core.content.ContextCompat.checkSelfPermission(context, it) ==
-                                        android.content.pm.PackageManager.PERMISSION_GRANTED
-                                    }
-                                ) {
+                                } else if (hasMicPermission()) {
                                     startSnore()
                                 } else {
                                     snorePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
@@ -329,7 +383,8 @@ fun ReposoApp(
                             snoreClips = snoreClips,
                             onOpenSnore = { nav.navigate(SNORE_ROUTE) },
                             movementBuckets = movementBuckets,
-                            sleepGoalMinutes = SettingsStore(context).sleepGoalMinutes,
+                            sleepGoalMinutes = settingsStore.sleepGoalMinutes,
+                            onDeleteSession = sleepVm::deleteSession,
                         )
                     }
                     composable(Destination.Settings.route) {
@@ -340,7 +395,13 @@ fun ReposoApp(
                             onPlayMix = { playerVm.playMix(it.title, it.layers) },
                             sessions = sessions,
                             snoreClips = snoreClips,
-                            onClearAllData = { sleepVm.clearAllData() },
+                            movementBuckets = movementBuckets,
+                            onClearAllData = {
+                                sleepVm.clearAllData()
+                                playerVm.clearSavedState()
+                                snoreActive = false
+                                snoreStartMs = 0L
+                            },
                         )
                     }
                     composable(MIXER_ROUTE) {
@@ -366,43 +427,40 @@ fun ReposoApp(
                 }
             }
 
-            // Barra flotante: no reserva espacio, se apoya sobre el contenido. El degradado
-            // de abajo arriba hace que lo que pasa por detrás se difumine en vez de
-            // cortarse contra un borde recto.
-            Column(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .onSizeChanged { bottomBarInset = with(density) { it.height.toDp() } }
-                    .background(
-                        Brush.verticalGradient(
-                            // Tres paradas: transparente arriba del todo, velo suficiente donde
-                            // empieza el mini player y opaco al pie, para que el texto de la
-                            // barra nunca compita con lo que pasa por detrás.
-                            0f to Color.Transparent,
-                            0.30f to MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
-                            0.62f to MaterialTheme.colorScheme.background.copy(alpha = 0.90f),
-                            1f to MaterialTheme.colorScheme.background,
-                        ),
-                    )
-                    .navigationBarsPadding(),
-            ) {
-                AnimatedVisibility(
-                    visible = player.title != null,
-                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+            // Barra flotante: solo en pestañas principales para dejar limpias las subpantallas.
+            if (showBottomBar) {
+                Column(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .onSizeChanged { bottomBarInset = with(density) { it.height.toDp() } }
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.30f to MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
+                                0.62f to MaterialTheme.colorScheme.background.copy(alpha = 0.90f),
+                                1f to MaterialTheme.colorScheme.background,
+                            ),
+                        )
+                        .navigationBarsPadding(),
                 ) {
-                    MiniPlayer(player, onToggle = playerVm::togglePlay)
-                }
-                BottomNavigationBar(
-                    currentRoute = route,
-                    onNavigate = { targetRoute ->
-                        nav.navigate(targetRoute) {
-                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                    AnimatedVisibility(
+                        visible = player.title != null,
+                        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                    ) {
+                        MiniPlayer(player, onToggle = playerVm::togglePlay)
                     }
-                )
+                    BottomNavigationBar(
+                        currentRoute = route,
+                        onNavigate = { targetRoute ->
+                            nav.navigate(targetRoute) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    )
+                }
             }
         }
 
@@ -414,28 +472,17 @@ fun ReposoApp(
         ) {
             NightScreensaver(
                 activeMixTitle = player.title ?: lastMix?.title,
-                monitoring = active != null,
+                monitoring = active != null && autoMonitor,
                 snoreActive = snoreActive,
                 alarmEnabled = alarmEnabled,
                 alarmHour = alarmHour,
                 alarmMinute = alarmMinute,
-                onAlarmChange = { h, m ->
-                    if (h == null || m == null) {
-                        alarmEnabled = false
-                        settingsStore.alarmEnabled = false
-                        AlarmScheduler.cancel(context)
-                    } else {
-                        alarmEnabled = true
-                        alarmHour = h
-                        alarmMinute = m
-                        settingsStore.alarmEnabled = true
-                        settingsStore.alarmHour = h
-                        settingsStore.alarmMinute = m
-                        AlarmScheduler.schedule(context, h, m)
-                    }
-                },
+                onAlarmChange = ::updateAlarm,
                 onPlayMix = { playerVm.playMix(it.title, it.layers) },
                 onExit = { nightMode = false },
+                isPlaying = player.isPlaying,
+                onTogglePlay = playerVm::togglePlay,
+                mixes = nightMixes,
             )
         }
 
@@ -527,6 +574,9 @@ fun BottomNavigationBar(currentRoute: String?, onNavigate: (String) -> Unit) {
                             stringResource(d.label),
                             style = MaterialTheme.typography.labelSmall,
                             color = tint,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

@@ -75,6 +75,14 @@ class MixStore(context: Context) {
         prefs.edit().putString(KEY_SAVED_MIXES, array.toString()).apply()
     }
 
+    fun clearAll() {
+        prefs.edit()
+            .remove("last_title")
+            .remove("last_layers")
+            .remove(KEY_SAVED_MIXES)
+            .apply()
+    }
+
     private companion object {
         const val KEY_SAVED_MIXES = "saved_mixes"
     }

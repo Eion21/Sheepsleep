@@ -1,5 +1,6 @@
 package io.github.reposo.monitor
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -15,7 +17,10 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import io.github.reposo.MainActivity
 import io.github.reposo.R
+import io.github.reposo.data.MAX_SESSION_MS
 import io.github.reposo.data.ReposoDatabase
 import io.github.reposo.data.SettingsStore
 import io.github.reposo.data.SnoreClip
@@ -29,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
  * Foreground service que graba ronquidos mientras está activo: mantiene un ring
@@ -51,27 +57,24 @@ class SnoreService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_STOP -> {
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            ACTION_START, null -> {
-                if (!settings.snoreActive) settings.snoreActive = true
-                if (settings.snoreStartMs == 0L) settings.snoreStartMs = System.currentTimeMillis()
-            }
-        }
-
-        // Siempre antes de cualquier return: si se llegó vía startForegroundService,
-        // no llamarlo en <5 s provoca crash en Android 12+.
-        startAsForeground()
-
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-            != android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
+        if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
         }
+
+        // En Android 14+ llamar startForeground con tipo microphone sin RECORD_AUDIO
+        // lanza SecurityException antes de poder comprobarlo después.
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            settings.snoreActive = false
+            settings.snoreStartMs = 0L
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (!settings.snoreActive) settings.snoreActive = true
+        if (settings.snoreStartMs == 0L) settings.snoreStartMs = System.currentTimeMillis()
+
+        startAsForeground()
 
         if (!running) beginCapture()
         return START_STICKY
@@ -81,8 +84,13 @@ class SnoreService : Service() {
 
     override fun onDestroy() {
         running = false
-        captureThread?.interrupt()
+        val thread = captureThread
         captureThread = null
+        thread?.interrupt()
+        try {
+            thread?.join(1_500)
+        } catch (_: InterruptedException) {
+        }
         settings.snoreActive = false
         settings.snoreStartMs = 0L
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -95,8 +103,13 @@ class SnoreService : Service() {
     }
 
     private fun startAsForeground() {
-        val stopIntent = PendingIntent.getService(
+        val openApp = PendingIntent.getActivity(
             this, 0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val stopIntent = PendingIntent.getService(
+            this, 1,
             Intent(this, SnoreService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -105,6 +118,7 @@ class SnoreService : Service() {
             .setContentTitle("Grabando ronquidos")
             .setContentText("Escuchando mientras duermes")
             .setOngoing(true)
+            .setContentIntent(openApp)
             .addAction(0, "Detener", stopIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -122,7 +136,7 @@ class SnoreService : Service() {
         if (wakeLock == null) {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "reposo:snore").apply {
-                acquire()
+                acquire(MAX_SESSION_MS)
             }
         }
     }
@@ -156,13 +170,11 @@ class SnoreService : Service() {
         var ringIndex = 0
         var ringFilled = false
         val readBuf = ShortArray(READ_SAMPLES)
+        val writeBuf = ByteArray(READ_SAMPLES * 2)
 
         var out: RandomAccessFile? = null
         var clipStartMs = 0L
         var clipPeak = 0
-        var clipSamples = 0
-        var loudMs = 0L
-        var quietMs = 0L
         val chunkMs = READ_SAMPLES * 1000L / SAMPLE_RATE
         val detector = SnoreDetector(
             loudThreshold = LOUD_THRESHOLD,
@@ -176,7 +188,8 @@ class SnoreService : Service() {
             record.startRecording()
             while (running && !Thread.currentThread().isInterrupted) {
                 val n = record.read(readBuf, 0, READ_SAMPLES)
-                if (n <= 0) continue
+                if (n < 0) break
+                if (n == 0) continue
 
                 var sumSquares = 0.0
                 var peak = 0
@@ -198,21 +211,20 @@ class SnoreService : Service() {
                 // La decisión de abrir y cerrar clips vive en SnoreDetector, que se prueba
                 // aparte. Aquí solo se escribe el audio cuando toca.
                 if (out != null) {
-                    out.writePcm(readBuf, n)
-                    clipSamples += n
+                    out.writePcm(readBuf, n, writeBuf)
                     clipPeak = max(clipPeak, peak)
                 }
                 when (detector.feed(rms, n, chunkMs)) {
                     SnoreDetector.Event.StartClip -> {
                         val back = RING_SAMPLES * 1000L / SAMPLE_RATE
+                        val ringPeak = computeRingPeak(ring, ringIndex, ringFilled)
                         out = openClip(currentMs - back, ring, ringIndex, ringFilled)
                         if (out == null) {
                             failCapture()
                             return
                         }
                         clipStartMs = currentMs - back
-                        clipPeak = 0
-                        clipSamples = 0
+                        clipPeak = max(peak, ringPeak)
                     }
 
                     SnoreDetector.Event.EndClip -> {
@@ -240,7 +252,18 @@ class SnoreService : Service() {
         if (running && !Thread.currentThread().isInterrupted) failCapture()
     }
 
-    /** Escribe el header WAV con placeholders y vierte el ring (pre-buffer). */
+    private fun computeRingPeak(ring: ShortArray, ringIndex: Int, filled: Boolean): Int {
+        var maxAbs = 0
+        val limit = if (filled) RING_SAMPLES else ringIndex
+        for (i in 0 until limit) {
+            val s = ring[i].toInt()
+            val abs = if (s < 0) -s else s
+            if (abs > maxAbs) maxAbs = abs
+        }
+        return maxAbs
+    }
+
+    /** Escribe el header WAV con placeholders y vierte el ring (pre-buffer) en bloque. */
     private fun openClip(startMs: Long, ring: ShortArray, ringIndex: Int, filled: Boolean): RandomAccessFile? {
         return try {
             val dir = File(filesDir, "snore").apply { mkdirs() }
@@ -248,9 +271,18 @@ class SnoreService : Service() {
             val raf = RandomAccessFile(file, "rw")
             raf.writeWavHeader(SAMPLE_RATE)
             if (filled) {
-                for (i in ringIndex until RING_SAMPLES) raf.writeShortLE(ring[i])
+                val tailCount = RING_SAMPLES - ringIndex
+                if (tailCount > 0) {
+                    val tailBuf = ByteArray(tailCount * 2)
+                    for (i in 0 until tailCount) putShortLE(tailBuf, i * 2, ring[ringIndex + i])
+                    raf.write(tailBuf)
+                }
             }
-            for (i in 0 until ringIndex) raf.writeShortLE(ring[i])
+            if (ringIndex > 0) {
+                val headBuf = ByteArray(ringIndex * 2)
+                for (i in 0 until ringIndex) putShortLE(headBuf, i * 2, ring[i])
+                raf.write(headBuf)
+            }
             raf
         } catch (_: Exception) {
             null
@@ -281,8 +313,17 @@ class SnoreService : Service() {
             val durationMs = totalData * 1000L / (SAMPLE_RATE * 2L)
             val peakDb = if (peak <= 0) -96 else (20.0 * log10(peak / 32767.0)).toInt().coerceIn(-96, 0)
             val dao = ReposoDatabase.get(applicationContext).snoreClips()
-            serviceScope.launch {
-                dao.insert(SnoreClip(startMs = startMs, durationMs = durationMs, file = "clip_$startMs.wav", peakDb = peakDb))
+            // Se ejecuta en el hilo de captura para garantizar que la inserción termina
+            // antes de que onDestroy() cancele el scope del servicio.
+            runBlocking(Dispatchers.IO) {
+                dao.insert(
+                    SnoreClip(
+                        startMs = startMs,
+                        durationMs = durationMs,
+                        file = "clip_$startMs.wav",
+                        peakDb = peakDb,
+                    ),
+                )
             }
         } catch (_: Exception) {
             // archivo corrupto: mejor dejarlo fuera de la BD; el cleanup lo borra.
@@ -353,47 +394,77 @@ class SnoreService : Service() {
         private const val MAX_SAMPLES = SAMPLE_RATE * 60 // 60 s por clip
 
         fun start(context: Context) {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPermission) {
+                SettingsStore(context).apply {
+                    snoreActive = false
+                    snoreStartMs = 0L
+                }
+                return
+            }
             context.startForegroundService(
                 Intent(context, SnoreService::class.java).setAction(ACTION_START),
             )
         }
 
         fun stop(context: Context) {
-            context.startService(
-                Intent(context, SnoreService::class.java).setAction(ACTION_STOP),
-            )
+            context.stopService(Intent(context, SnoreService::class.java))
         }
     }
 }
 
 private fun RandomAccessFile.writeWavHeader(sampleRate: Int) {
-    writeBytes("RIFF")
-    writeIntLE(0) // riff size, se parchea
-    writeBytes("WAVE")
-    writeBytes("fmt ")
-    writeIntLE(16)
-    writeShortLE(1) // PCM
-    writeShortLE(1) // mono
-    writeIntLE(sampleRate)
-    writeIntLE(sampleRate * 2) // byte rate
-    writeShortLE(2) // block align
-    writeShortLE(16) // bits
-    writeBytes("data")
-    writeIntLE(0) // data size, se parchea
+    val header = ByteArray(44)
+    header[0] = 'R'.code.toByte()
+    header[1] = 'I'.code.toByte()
+    header[2] = 'F'.code.toByte()
+    header[3] = 'F'.code.toByte()
+    // 4..7: riff size, se parchea al cerrar
+    header[8] = 'W'.code.toByte()
+    header[9] = 'A'.code.toByte()
+    header[10] = 'V'.code.toByte()
+    header[11] = 'E'.code.toByte()
+    header[12] = 'f'.code.toByte()
+    header[13] = 'm'.code.toByte()
+    header[14] = 't'.code.toByte()
+    header[15] = ' '.code.toByte()
+    putIntLE(header, 16, 16) // fmt chunk size
+    putShortLE(header, 20, 1) // PCM
+    putShortLE(header, 22, 1) // mono
+    putIntLE(header, 24, sampleRate)
+    putIntLE(header, 28, sampleRate * 2) // byte rate
+    putShortLE(header, 32, 2) // block align
+    putShortLE(header, 34, 16) // bits per sample
+    header[36] = 'd'.code.toByte()
+    header[37] = 'a'.code.toByte()
+    header[38] = 't'.code.toByte()
+    header[39] = 'a'.code.toByte()
+    // 40..43: data size, se parchea al cerrar
+    write(header)
 }
 
-private fun RandomAccessFile.writeShortLE(v: Short) {
-    writeByte(v.toInt() and 0xFF)
-    writeByte((v.toInt() shr 8) and 0xFF)
+private fun putShortLE(buf: ByteArray, offset: Int, v: Short) {
+    val i = v.toInt()
+    buf[offset] = (i and 0xFF).toByte()
+    buf[offset + 1] = ((i shr 8) and 0xFF).toByte()
+}
+
+private fun putIntLE(buf: ByteArray, offset: Int, v: Int) {
+    buf[offset] = (v and 0xFF).toByte()
+    buf[offset + 1] = ((v shr 8) and 0xFF).toByte()
+    buf[offset + 2] = ((v shr 16) and 0xFF).toByte()
+    buf[offset + 3] = ((v shr 24) and 0xFF).toByte()
 }
 
 private fun RandomAccessFile.writeIntLE(v: Int) {
-    writeByte(v and 0xFF)
-    writeByte((v shr 8) and 0xFF)
-    writeByte((v shr 16) and 0xFF)
-    writeByte((v shr 24) and 0xFF)
+    val buf = ByteArray(4)
+    putIntLE(buf, 0, v)
+    write(buf)
 }
 
-private fun RandomAccessFile.writePcm(buf: ShortArray, n: Int) {
-    for (i in 0 until n) writeShortLE(buf[i])
+private fun RandomAccessFile.writePcm(buf: ShortArray, n: Int, outBuf: ByteArray) {
+    for (i in 0 until n) putShortLE(outBuf, i * 2, buf[i])
+    write(outBuf, 0, n * 2)
 }

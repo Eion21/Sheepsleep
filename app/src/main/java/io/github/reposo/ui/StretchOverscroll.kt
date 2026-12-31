@@ -22,8 +22,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private const val DAMPING = 0.3f
-private const val MAX_FRACTION = 0.45f
+private const val DAMPING = 0.22f
+private const val MAX_FRACTION = 0.12f
 
 private class StretchOverscrollState(
     private val scope: CoroutineScope,
@@ -31,6 +31,28 @@ private class StretchOverscrollState(
     var stretch by mutableFloatStateOf(0f)
     var maxHeightPx = 1f
     private var settleJob: Job? = null
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (source != NestedScrollSource.UserInput || stretch == 0f || available.y == 0f) {
+            return Offset.Zero
+        }
+        // Si el usuario arrastra en sentido opuesto al estiramiento, primero se recoge.
+        if ((stretch > 0f && available.y < 0f) || (stretch < 0f && available.y > 0f)) {
+            settleJob?.cancel()
+            settleJob = null
+            val delta = available.y * DAMPING
+            val next = stretch + delta
+            return if ((stretch > 0f && next <= 0f) || (stretch < 0f && next >= 0f)) {
+                val consumedY = -stretch / DAMPING
+                stretch = 0f
+                Offset(0f, consumedY)
+            } else {
+                stretch = next
+                Offset(0f, available.y)
+            }
+        }
+        return Offset.Zero
+    }
 
     override fun onPostScroll(
         consumed: Offset,
@@ -46,6 +68,16 @@ private class StretchOverscrollState(
     }
 
     override suspend fun onPreFling(available: Velocity): Velocity {
+        settle()
+        return Velocity.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        if (stretch != 0f) settle()
+        return Velocity.Zero
+    }
+
+    private fun settle() {
         settleJob?.cancel()
         settleJob = scope.launch {
             val start = stretch
@@ -53,12 +85,11 @@ private class StretchOverscrollState(
                 animate(
                     initialValue = start,
                     targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.5f, stiffness = 320f),
+                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 360f),
                 ) { value, _ -> stretch = value }
             }
             stretch = 0f
         }
-        return Velocity.Zero
     }
 }
 

@@ -18,4 +18,5 @@ object PlaybackCommands {
     const val KEY_MINUTES = "minutes"
     const val KEY_CAP = "cap"
     const val KEY_FADE_MS = "fade_ms"
+    const val KEY_IS_ALARM = "is_alarm"
 }

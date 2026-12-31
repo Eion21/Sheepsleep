@@ -11,14 +11,13 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Muestrea el acelerómetro mientras está activo (lo llama PlaybackService) y
+ * Muestrea el acelerómetro mientras está activo (lo llama SleepTrackingService) y
  * agrega lecturas en buckets de 10 s con un score de actividad 0–3, que se
- * persisten en lote en Room cada minuto y al parar. Los callbacks del sensor
- * llegan en el hilo principal: el estado de agregación no necesita bloqueos.
+ * persisten en lote en Room cada minuto y al parar.
  */
 object MovementMonitor : SensorEventListener {
 
@@ -45,6 +44,7 @@ object MovementMonitor : SensorEventListener {
     private const val PEAK_HIGH = 6f
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pendingLock = Any()
 
     private var sensorManager: SensorManager? = null
     private var appContext: Context? = null
@@ -82,15 +82,32 @@ object MovementMonitor : SensorEventListener {
     }
 
     fun stop() {
+        stopSensorAndClosePartial()
+        flush()
+    }
+
+    /** Detiene el sensor y espera a que el último lote se guarde en Room. */
+    suspend fun stopAndFlush() {
+        stopSensorAndClosePartial()
+        val (context, batch) = drainPending() ?: return
+        withContext(Dispatchers.IO) {
+            val dao = ReposoDatabase.get(context).movementBuckets()
+            try {
+                dao.insertAll(batch)
+            } catch (_: Exception) {
+                synchronized(pendingLock) { pending.addAll(0, batch) }
+            }
+        }
+    }
+
+    private fun stopSensorAndClosePartial() {
         if (!running) return
         running = false
         sensorManager?.unregisterListener(this)
         sensorManager = null
-        // Cierra la ventana parcial si aporta algo.
         if (count > 0 && System.currentTimeMillis() - bucketStartMs >= 2_000) {
             closeBucket(System.currentTimeMillis())
         }
-        flush()
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -130,7 +147,8 @@ object MovementMonitor : SensorEventListener {
                 mean >= MEAN_LIGHT -> 1
                 else -> 0
             }
-            pending.add(MovementBucket(startMs = bucketStartMs, score = score))
+            val bucket = MovementBucket(startMs = bucketStartMs, score = score)
+            synchronized(pendingLock) { pending.add(bucket) }
         }
         bucketStartMs = now
         sum = 0f
@@ -138,21 +156,27 @@ object MovementMonitor : SensorEventListener {
         count = 0
     }
 
+    private fun drainPending(): Pair<Context, List<MovementBucket>>? {
+        val context = appContext ?: return null
+        val batch = synchronized(pendingLock) {
+            if (pending.isEmpty()) return null
+            val copy = pending.toList()
+            pending.clear()
+            lastFlushMs = System.currentTimeMillis()
+            copy
+        }
+        return context to batch
+    }
+
     private fun flush() {
-        if (pending.isEmpty()) return
-        // El contexto se comprueba ANTES de vaciar: si es null, antes se descartaba el
-        // lote silenciosamente y se perdía hasta un minuto de movimiento.
-        val context = appContext ?: return
-        val batch = pending.toList()
-        pending.clear()
-        lastFlushMs = System.currentTimeMillis()
+        val (context, batch) = drainPending() ?: return
         val dao = ReposoDatabase.get(context).movementBuckets()
         scope.launch {
             try {
                 dao.insertAll(batch)
             } catch (_: Exception) {
                 // Si falla la escritura, se devuelve el lote para no perder los datos.
-                pending.addAll(batch)
+                synchronized(pendingLock) { pending.addAll(0, batch) }
             }
         }
     }

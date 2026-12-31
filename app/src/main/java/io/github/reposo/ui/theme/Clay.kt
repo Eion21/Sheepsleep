@@ -186,6 +186,7 @@ fun Modifier.clay(
  */
 private class GrainTexture(density: Float) {
     val shader: android.graphics.BitmapShader
+    val paint: android.graphics.Paint
 
     init {
         // Ruido por píxel, no manchas. Las versiones anteriores dibujaban círculos
@@ -222,6 +223,9 @@ private class GrainTexture(density: Float) {
             android.graphics.Shader.TileMode.REPEAT,
             android.graphics.Shader.TileMode.REPEAT,
         )
+        paint = android.graphics.Paint().apply {
+            shader = this@GrainTexture.shader
+        }
     }
 }
 
@@ -233,13 +237,10 @@ private fun DrawScope.clayGrain(strength: Float) {
     val texture = grainCache.getOrPut(densityKey) { GrainTexture(density) }
     // Muy bajo: la textura se intuye, no se ve. Si se nota el patrón, deja de ser masa.
     val alpha = (0.85f * strength).coerceIn(0f, 1f)
+    texture.paint.alpha = (alpha * 255).toInt()
 
     drawIntoCanvas { canvas ->
-        val paint = android.graphics.Paint().apply {
-            shader = texture.shader
-            this.alpha = (alpha * 255).toInt()
-        }
-        canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
+        canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, texture.paint)
     }
 }
 
@@ -330,7 +331,7 @@ fun ClayButton(
         label = "clayPress",
     )
     val color = if (enabled) containerColor else containerColor.copy(alpha = 0.38f)
-    val contentAlpha = if (enabled) 1f else 0.5f
+    val contentAlpha = if (enabled) 1f else 0.65f
 
     // Row y no Box: en un Box el icono guía, el texto y el icono final se apilan
     // en el mismo centro y quedan superpuestos (el icono se veía encima de las letras).
@@ -374,7 +375,7 @@ fun ClayButton(
                     Modifier
                 },
             )
-            .padding(horizontal = 28.dp, vertical = 14.dp),
+            .padding(horizontal = 24.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -390,6 +391,9 @@ fun ClayButton(
                 color = contentColor.copy(alpha = contentAlpha),
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             if (trailing != null) {
                 Spacer(Modifier.width(8.dp))
@@ -454,13 +458,14 @@ fun ClayChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
 @Composable
 fun ClayBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val colorScheme = MaterialTheme.colorScheme
+    val isAmoled = colorScheme.background == Color.Black
     val dark = colorScheme.background.luminance() < 0.5f
     Box(
         modifier
             .fillMaxSize()
             .background(colorScheme.background)
-            .drawWithContent {
-                drawContent()
+            .drawBehind {
+                if (isAmoled) return@drawBehind
                 val r = size.width * 0.85f
                 if (dark) {
                     // Luz de lámpara: cálida y muy baja, arriba a la izquierda.

@@ -3,6 +3,7 @@ package io.github.reposo.monitor
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -11,7 +12,9 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import io.github.reposo.MainActivity
 import io.github.reposo.R
+import io.github.reposo.data.MAX_SESSION_MS
 
 /**
  * Foreground service que mantiene el muestreo de movimiento mientras hay una
@@ -64,11 +67,18 @@ class SleepTrackingService : Service() {
     }
 
     private fun startAsForeground() {
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_sheep_sleep_a)
             .setContentTitle("Registrando tu noche")
             .setContentText("El movimiento se apunta aunque cierres la app")
             .setOngoing(true)
+            .setContentIntent(openApp)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
@@ -84,7 +94,7 @@ class SleepTrackingService : Service() {
         if (wakeLock == null) {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "reposo:sleep_tracking").apply {
-                acquire()
+                acquire(MAX_SESSION_MS)
             }
         }
     }
@@ -99,9 +109,7 @@ class SleepTrackingService : Service() {
         }
 
         fun stop(context: Context) {
-            context.startService(
-                Intent(context, SleepTrackingService::class.java).setAction(ACTION_STOP),
-            )
+            context.stopService(Intent(context, SleepTrackingService::class.java))
         }
     }
 }

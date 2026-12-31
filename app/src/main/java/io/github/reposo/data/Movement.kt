@@ -27,6 +27,9 @@ interface MovementBucketDao {
     @Query("SELECT * FROM movement_buckets WHERE startMs >= :since ORDER BY startMs")
     fun observeRecent(since: Long): Flow<List<MovementBucket>>
 
+    @Query("SELECT * FROM movement_buckets WHERE startMs >= :startMs AND startMs < :endMs ORDER BY startMs")
+    suspend fun forRange(startMs: Long, endMs: Long): List<MovementBucket>
+
     @Query("DELETE FROM movement_buckets WHERE startMs < :cutoff")
     suspend fun cleanupOld(cutoff: Long)
 

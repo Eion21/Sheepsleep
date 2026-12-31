@@ -19,18 +19,25 @@ object SleepExporter {
         File(context.cacheDir, "exports").apply { mkdirs() }
 
     /**
-     * CSV de una fila por noche. Separador `;` para que Excel en español no lo parta
-     * por la coma decimal, y fecha en ISO local para que ordene bien.
+     * CSV de una fila por noche (separador `,` estándar RFC 4180) con fecha en ISO local.
      */
-    fun exportCsv(context: Context, sessions: List<SleepSession>): Uri {
-        val sb = StringBuilder("inicio,fin,duracion_min,mezcla\n")
+    fun exportCsv(
+        context: Context,
+        sessions: List<SleepSession>,
+        buckets: List<MovementBucket> = emptyList(),
+        goalMinutes: Int = SettingsStore.DEFAULT_SLEEP_GOAL_MINUTES,
+    ): Uri {
+        val sb = StringBuilder("inicio,fin,duracion_min,puntaje,estilo,mezcla\n")
         sessions.forEach { s ->
             val end = s.endMs
             val minutes = if (end != null) (end - s.startMs) / 60_000 else 0
+            val report = end?.let { SleepAnalysis.analyze(s.startMs, it, buckets, goalMinutes) }
             sb.append(iso(s.startMs)).append(',')
                 .append(end?.let { iso(it) } ?: "")
-                .append(',').append(minutes).append(',')
-                .append(csvEscape(s.mixTitle ?: ""))
+                .append(',').append(minutes)
+                .append(',').append(report?.takeIf { !it.tooShort }?.score?.toString() ?: "")
+                .append(',').append(report?.takeIf { !it.tooShort }?.style?.name ?: "")
+                .append(',').append(csvEscape(s.mixTitle ?: ""))
                 .append('\n')
         }
         val file = File(exportDir(context), "reposo-sesiones.csv")
@@ -38,14 +45,24 @@ object SleepExporter {
         return uriFor(context, file)
     }
 
-    fun exportJson(context: Context, sessions: List<SleepSession>, snoreClips: List<SnoreClip>): Uri {
+    fun exportJson(
+        context: Context,
+        sessions: List<SleepSession>,
+        snoreClips: List<SnoreClip>,
+        buckets: List<MovementBucket> = emptyList(),
+        goalMinutes: Int = SettingsStore.DEFAULT_SLEEP_GOAL_MINUTES,
+    ): Uri {
         val nights = JSONArray()
         sessions.forEach { s ->
+            val end = s.endMs
+            val report = end?.let { SleepAnalysis.analyze(s.startMs, it, buckets, goalMinutes) }
             nights.put(
                 JSONObject().apply {
                     put("inicio", iso(s.startMs))
-                    put("fin", s.endMs?.let { iso(it) } ?: JSONObject.NULL)
-                    put("duracion_min", if (s.endMs != null) (s.endMs - s.startMs) / 60_000 else 0)
+                    put("fin", end?.let { iso(it) } ?: JSONObject.NULL)
+                    put("duracion_min", if (end != null) (end - s.startMs) / 60_000 else 0)
+                    put("puntaje", report?.takeIf { !it.tooShort }?.score ?: JSONObject.NULL)
+                    put("estilo", report?.takeIf { !it.tooShort }?.style?.name ?: JSONObject.NULL)
                     put("mezcla", s.mixTitle ?: JSONObject.NULL)
                 },
             )
@@ -81,7 +98,7 @@ object SleepExporter {
             .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
 
     private fun csvEscape(value: String): String =
-        if (value.any { it == ',' || it == '"' || it == '\n' }) {
+        if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
             "\"" + value.replace("\"", "\"\"") + "\""
         } else {
             value

@@ -58,7 +58,10 @@ fun SleepScreen(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onOpenNightMode: () -> Unit = {},
+    selectedTimerMinutes: Int? = null,
     onTimerSelected: (Int?) -> Unit = {},
+    soundEnabled: Boolean = true,
+    onSoundEnabledChange: (Boolean) -> Unit = {},
     alarmEnabled: Boolean = false,
     alarmHour: Int = 7,
     alarmMinute: Int = 0,
@@ -70,8 +73,7 @@ fun SleepScreen(
     val colors = MaterialTheme.colorScheme
     val sleeping = active != null
     var sheepCount by remember { mutableIntStateOf(0) }
-    var selectedTimer by remember { mutableStateOf("Sin límite") }
-    var soundEnabled by remember { mutableStateOf(true) }
+    val selectedTimer = if (selectedTimerMinutes == null) "Sin límite" else "$selectedTimerMinutes minutos"
 
     LaunchedEffect(sleeping) {
         if (!sleeping) sheepCount = 0
@@ -104,7 +106,7 @@ fun SleepScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
             Spacer(
-                modifier = Modifier.height(35.dp)
+                modifier = Modifier.height(16.dp)
             )
 
             // HEADER
@@ -270,7 +272,7 @@ fun SleepScreen(
                 soundName = mixTitle ?: "Marrón profundo",
                 soundEnabled = soundEnabled,
                 onToggle = {
-                    soundEnabled = !soundEnabled
+                    onSoundEnabledChange(!soundEnabled)
                 }
             )
 
@@ -282,7 +284,6 @@ fun SleepScreen(
             TimerSelector(
                 selectedTimer = selectedTimer,
                 onSelected = {
-                    selectedTimer = it
                     // "15 minutos" -> 15; "Sin límite" -> null (cancela)
                     onTimerSelected(it.removeSuffix(" minutos").toIntOrNull())
                 }
@@ -312,7 +313,7 @@ fun SleepScreen(
             )
 
             Spacer(
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.height(16.dp)
             )
 
             if (sleeping) {

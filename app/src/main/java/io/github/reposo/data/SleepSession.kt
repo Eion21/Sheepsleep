@@ -69,6 +69,9 @@ interface SleepSessionDao {
     @Query("SELECT * FROM sleep_sessions WHERE endMs IS NOT NULL ORDER BY startMs DESC LIMIT :limit")
     suspend fun recentCompleted(limit: Int): List<SleepSession>
 
+    @Query("DELETE FROM sleep_sessions WHERE id = :id")
+    suspend fun delete(id: Long)
+
     /** Borrado total, usado por "Borrar todos los datos" en Ajustes. */
     @Query("DELETE FROM sleep_sessions")
     suspend fun deleteAll()

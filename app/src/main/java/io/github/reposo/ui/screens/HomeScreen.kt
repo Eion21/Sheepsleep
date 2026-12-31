@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Pause
@@ -50,6 +51,7 @@ import io.github.reposo.ui.theme.ClayChip
 import io.github.reposo.ui.theme.clay
 import io.github.reposo.ui.theme.ReposoTheme
 import io.github.reposo.ui.theme.ReposoThemeMode
+import java.time.LocalTime
 
 data class SleepSound(
     val name: String,
@@ -57,6 +59,19 @@ data class SleepSound(
     val icon: ImageVector,
     val preset: Preset? = null
 )
+
+private fun Preset.toSleepSound(): SleepSound {
+    val primaryKey = layers.maxByOrNull { it.value }?.key
+    val icon = when (primaryKey) {
+        "rain" -> Icons.Rounded.Water
+        "waves" -> Icons.Rounded.Waves
+        "fire" -> Icons.Rounded.LocalFireDepartment
+        "forest" -> Icons.Rounded.Forest
+        "wind" -> Icons.Rounded.Air
+        else -> Icons.Rounded.GraphicEq
+    }
+    return SleepSound(title, subtitle, icon, this)
+}
 
 @Composable
 fun HomeScreen(
@@ -69,14 +84,16 @@ fun HomeScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     var selectedGoal by remember { mutableStateOf(Presets.goals.first()) }
-
-    val defaultSounds = listOf(
-        SleepSound("Marrón profundo", "Ruido marrón", Icons.Rounded.GraphicEq, Presets.all.firstOrNull { it.id == "brown_deep" }),
-        SleepSound("Lluvia en la ventana", "Lluvia", Icons.Rounded.Water, Presets.all.firstOrNull { it.id == "rain_window" }),
-        SleepSound("Olas del mar", "Olas", Icons.Rounded.Waves, Presets.all.firstOrNull { it.id == "ocean" }),
-        SleepSound("Cabaña con chimenea", "Fogata + viento", Icons.Rounded.LocalFireDepartment, Presets.all.firstOrNull { it.id == "cabin" }),
-        SleepSound("Bosque de noche", "Grillos y aire", Icons.Rounded.Forest, Presets.all.firstOrNull { it.id == "forest_night" }),
-    )
+    val greeting = remember {
+        when (LocalTime.now().hour) {
+            in 5..11 -> "Buenos días"
+            in 12..18 -> "Buenas tardes"
+            else -> "Buenas noches"
+        }
+    }
+    val recommendedSounds = remember(selectedGoal) {
+        Presets.all.filter { it.goal == selectedGoal }.map { it.toSleepSound() }
+    }
 
     Box(
         modifier = Modifier.fillMaxSize()
@@ -118,7 +135,7 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Buenas noches",
+                        text = greeting,
                         color = MaterialTheme.colorScheme.onBackground,
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Bold
@@ -194,7 +211,7 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(defaultSounds) { sound ->
+                items(recommendedSounds, key = { it.preset?.id ?: it.name }) { sound ->
                     SoundCard(
                         sound = sound,
                         onClick = {
@@ -222,8 +239,6 @@ fun HomeScreen(
         }
     }
 }
-
-private fun idMatches(id1: String, id2: String) = id1.equals(id2, ignoreCase = true)
 
 @Composable
 fun ContinueCard(

@@ -42,10 +42,19 @@ object SoundLibrary {
 
     /** Todo lo que se puede reproducir ahora mismo (para la pantalla de mezcla). */
     fun available(context: Context): List<Sound> {
-        val titles = CatalogRepository(context).cached().associate { it.id to it.title }
+        val cached = CatalogRepository(context).cached().associateBy { it.id }
         val downloaded = dir(context).listFiles().orEmpty()
             .filter { it.isFile && it.extension != "part" }
-            .map { Sound(id = it.nameWithoutExtension, label = titles[it.nameWithoutExtension] ?: it.nameWithoutExtension, rawName = "") }
+            .map { file ->
+                val id = file.nameWithoutExtension
+                val meta = cached[id]
+                Sound(
+                    id = id,
+                    label = meta?.title ?: id,
+                    rawName = "",
+                    category = meta?.category?.takeIf { it.isNotBlank() } ?: "Descargados",
+                )
+            }
         return (SoundCatalog.available(context) + downloaded).distinctBy { it.id }
     }
 }

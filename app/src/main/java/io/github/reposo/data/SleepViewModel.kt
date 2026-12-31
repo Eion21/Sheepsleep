@@ -3,16 +3,21 @@ package io.github.reposo.data
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.reposo.monitor.MovementMonitor
+import io.github.reposo.monitor.SleepTrackingService
+import io.github.reposo.monitor.SnoreService
+import io.github.reposo.player.MixStore
+import io.github.reposo.widget.MediaWidgetProvider
+import io.github.reposo.widget.StatsWidgetProvider
+import io.github.reposo.widget.WidgetState
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
-import io.github.reposo.monitor.SleepTrackingService
-import io.github.reposo.widget.StatsWidgetProvider
-import java.io.File
+import kotlinx.coroutines.withContext
 
 class SleepViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = ReposoDatabase.get(app).sleepSessions()
@@ -25,9 +30,9 @@ class SleepViewModel(app: Application) : AndroidViewModel(app) {
     val snoreClips: StateFlow<List<SnoreClip>> =
         snoreDao.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** Buckets de las últimas 2 semanas (para la última noche con datos en Stats). */
+    /** Buckets de los últimos 90 días (alineado con MAX_CLIP_RETENTION_DAYS y el calendario de 12 semanas). */
     val movementBuckets: StateFlow<List<MovementBucket>> =
-        movementDao.observeRecent(System.currentTimeMillis() - 14L * 24 * 3600_000)
+        movementDao.observeRecent(System.currentTimeMillis() - 90L * 24 * 3600_000)
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
@@ -36,19 +41,32 @@ class SleepViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun cleanupSnore() {
         viewModelScope.launch {
-            val days = SettingsStore(getApplication()).clipRetentionDays
+            val app = getApplication<Application>()
+            val days = SettingsStore(app).clipRetentionDays
             val cutoff = System.currentTimeMillis() - days * 24L * 3600_000
             snoreDao.cleanupOld(cutoff)
             movementDao.cleanupOld(cutoff)
-            val dir = File(getApplication<Application>().filesDir, "snore")
-            dir.listFiles()?.forEach { f -> if (f.lastModified() < cutoff) f.delete() }
+            withContext(Dispatchers.IO) {
+                val dir = File(app.filesDir, "snore")
+                dir.listFiles()?.forEach { f -> if (f.lastModified() < cutoff) f.delete() }
+            }
         }
     }
 
     fun deleteSnore(clip: SnoreClip) {
         viewModelScope.launch {
+            val app = getApplication<Application>()
             snoreDao.delete(clip.id)
-            File(getApplication<Application>().filesDir, "snore/${clip.file}").delete()
+            withContext(Dispatchers.IO) {
+                File(app.filesDir, "snore/${clip.file}").delete()
+            }
+        }
+    }
+
+    fun deleteSession(session: SleepSession) {
+        viewModelScope.launch {
+            dao.delete(session.id)
+            StatsWidgetProvider.requestUpdate(getApplication())
         }
     }
 
@@ -65,41 +83,60 @@ class SleepViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun start(mixTitle: String?) {
         viewModelScope.launch {
+            val app = getApplication<Application>()
             val now = System.currentTimeMillis()
             dao.closeOpen(now, MAX_SESSION_MS)
             dao.insert(SleepSession(startMs = now, mixTitle = mixTitle))
             // El muestreo de movimiento vive en un servicio en primer plano: sobrevive
             // a cerrar la app y a Doze, que era como se perdían las noches.
-            SleepTrackingService.start(getApplication())
-            StatsWidgetProvider.requestUpdate(getApplication())
+            if (SettingsStore(app).autoMonitor) {
+                SleepTrackingService.start(app)
+            }
+            StatsWidgetProvider.requestUpdate(app)
         }
     }
 
     fun stop() {
         viewModelScope.launch {
-            if (dao.closeOpen(System.currentTimeMillis(), MAX_SESSION_MS) > 0) {
-                SleepTrackingService.stop(getApplication())
+            val app = getApplication<Application>()
+            MovementMonitor.stopAndFlush()
+            SleepTrackingService.stop(app)
+            SnoreService.stop(app)
+            SettingsStore(app).apply {
+                snoreActive = false
+                snoreStartMs = 0L
             }
-            StatsWidgetProvider.requestUpdate(getApplication())
+            dao.closeOpen(System.currentTimeMillis(), MAX_SESSION_MS)
+            StatsWidgetProvider.requestUpdate(app)
         }
     }
 
     /**
-     * Borra todo lo que la app guarda del usuario: sesiones, clips de ronquido (incluidos
-     * los wav) y buckets de movimiento. Antes el botón de Ajustes no hacía nada.
+     * Borra todo lo que la app guarda del usuario: detiene servicios, borra sesiones,
+     * clips de ronquido (incluidos los wav), buckets de movimiento y mezclas guardadas.
      */
     fun clearAllData(onDone: () -> Unit = {}) {
         viewModelScope.launch {
+            val app = getApplication<Application>()
+            SleepTrackingService.stop(app)
+            SnoreService.stop(app)
+            SettingsStore(app).apply {
+                snoreActive = false
+                snoreStartMs = 0L
+            }
             withContext(Dispatchers.IO) {
                 dao.deleteAll()
                 snoreDao.deleteAll()
                 movementDao.deleteAll()
-                val files = getApplication<Application>().filesDir
+                val files = app.filesDir
                 File(files, "snore").listFiles()?.forEach { it.delete() }
                 File(files, "custom_audio").listFiles()?.forEach { it.delete() }
                 File(files, "custom_sounds.json").delete()
+                MixStore(app).clearAll()
+                WidgetState.save(app, null, false)
             }
-            StatsWidgetProvider.requestUpdate(getApplication())
+            StatsWidgetProvider.requestUpdate(app)
+            MediaWidgetProvider.requestUpdate(app)
             onDone()
         }
     }

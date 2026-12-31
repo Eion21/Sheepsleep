@@ -42,6 +42,8 @@ class DownloadSoundWorker(context: Context, params: WorkerParameters) : Coroutin
                 HashVerifiedDownload.Result.HashMismatch -> Result.failure()
                 is HashVerifiedDownload.Result.IoError -> retryOrFail()
             }
+        } catch (_: java.io.IOException) {
+            retryOrFail()
         } finally {
             conn?.disconnect()
         }

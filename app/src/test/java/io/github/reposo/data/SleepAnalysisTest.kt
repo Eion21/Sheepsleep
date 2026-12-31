@@ -182,4 +182,20 @@ class SleepAnalysisTest {
         assertEquals(0, reporte.interruptions)
         assertEquals(100, reporte.score)
     }
+
+    @Test
+    fun `una sesion de menos de 5 minutos se marca como demasiado corta y puntua cero`() {
+        val reporte = SleepAnalysis.analyze(
+            startMs = inicio,
+            endMs = inicio + 22_000L,
+            buckets = emptyList(),
+            goalMinutes = 480,
+        )
+
+        assertEquals(true, reporte.tooShort)
+        assertEquals(0, reporte.score)
+        assertEquals(0, reporte.durationPart)
+        assertEquals(0, reporte.calmPart)
+        assertEquals(0, reporte.interruptionsPart)
+    }
 }

@@ -38,65 +38,79 @@ fun MorningReportDialog(
     report: NightReport,
     onDismiss: () -> Unit,
 ) {
+    val durationMs = ((session.endMs ?: session.startMs) - session.startMs).coerceAtLeast(0L)
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Listo") }
         },
-        title = { Text("Buenos días ☀️") },
+        title = { Text(if (report.tooShort) "Sesión muy corta" else "Buenos días ☀️") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.Bottom) {
+                if (report.tooShort) {
                     Text(
-                        text = "${report.score}",
-                        fontSize = 52.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
+                        text = "En la cama: ${formatDuration(durationMs)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = " / 100",
-                        fontSize = 18.sp,
+                        text = "Las sesiones de menos de 5 minutos no se puntúan para no alterar tus estadísticas.",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp),
                     )
-                }
+                } else {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = "${report.score}",
+                            fontSize = 52.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = " / 100",
+                            fontSize = 18.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
 
-                Text(
-                    text = "Borrega ${styleLabel(report.style)} 🐑",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = when (report.style) {
-                        SleepStyle.SOSEGADA -> "Casi no te moviste en toda la noche."
-                        SleepStyle.SONADORA -> "Una noche tranquila, con movimiento normal."
-                        SleepStyle.INQUIETA -> "Hubo bastante movimiento esta noche."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                Text(
-                    text = "En la cama: ${formatDuration(session.endMs!! - session.startMs)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-
-                HorizontalDivider()
-
-                Text(
-                    text = "Duración ${report.durationPart} · Calma ${report.calmPart} · " +
-                        "Sin interrupciones ${report.interruptionsPart}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (report.interruptions > 0) {
                     Text(
-                        text = "${report.interruptions} episodio${if (report.interruptions == 1) "" else "s"} " +
-                            "de inquietud de un minuto o más.",
+                        text = "Borrega ${styleLabel(report.style)} 🐑",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = when (report.style) {
+                            SleepStyle.SOSEGADA -> "Casi no te moviste en toda la noche."
+                            SleepStyle.SONADORA -> "Una noche tranquila, con movimiento normal."
+                            SleepStyle.INQUIETA -> "Hubo bastante movimiento esta noche."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    Text(
+                        text = "En la cama: ${formatDuration(durationMs)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+
+                    HorizontalDivider()
+
+                    Text(
+                        text = "Duración ${report.durationPart} · Calma ${report.calmPart} · " +
+                            "Sin interrupciones ${report.interruptionsPart}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (report.interruptions > 0) {
+                        Text(
+                            text = "${report.interruptions} episodio${if (report.interruptions == 1) "" else "s"} " +
+                                "de inquietud de un minuto o más.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         },

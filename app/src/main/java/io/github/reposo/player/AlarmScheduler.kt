@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import io.github.reposo.MainActivity
 import io.github.reposo.data.SettingsStore
 import java.util.Calendar
 
@@ -15,6 +16,7 @@ import java.util.Calendar
 object AlarmScheduler {
 
     private const val REQUEST_CODE = 1001
+    private const val SHOW_REQUEST_CODE = 1002
 
     fun schedule(context: Context, hour: Int, minute: Int) {
         val alarmManager = context.getSystemService(AlarmManager::class.java)
@@ -27,7 +29,10 @@ object AlarmScheduler {
         val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             alarmManager.canScheduleExactAlarms()
         if (canExact) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pending)
+            alarmManager.setAlarmClock(
+                AlarmManager.AlarmClockInfo(trigger, showIntent(context)),
+                pending,
+            )
         } else {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pending)
         }
@@ -58,6 +63,14 @@ object AlarmScheduler {
         }
         return trigger.timeInMillis
     }
+
+    private fun showIntent(context: Context): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            SHOW_REQUEST_CODE,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
     private fun pendingIntent(context: Context): PendingIntent =
         PendingIntent.getBroadcast(

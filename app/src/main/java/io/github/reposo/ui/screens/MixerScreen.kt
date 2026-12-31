@@ -1,16 +1,18 @@
 package io.github.reposo.ui.screens
 
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -24,19 +26,25 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.mapSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.size
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.reposo.player.SoundCatalog
 import io.github.reposo.sounds.SoundLibrary
 import io.github.reposo.ui.LocalBottomBarInset
@@ -47,6 +55,20 @@ import io.github.reposo.ui.theme.ClayCard
 import io.github.reposo.ui.theme.ClaySlider
 import io.github.reposo.ui.theme.ReposoTheme
 import io.github.reposo.ui.theme.ReposoThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val VolumesSaver = mapSaver<SnapshotStateMap<String, Float>>(
+    save = { map -> map.toMap() },
+    restore = { restored ->
+        mutableStateMapOf<String, Float>().apply {
+            restored.forEach { (k, v) ->
+                (v as? Float)?.let { put(k, it) }
+            }
+        }
+    },
+)
 
 @Composable
 fun MixerScreen(
@@ -57,19 +79,46 @@ fun MixerScreen(
     onMoreSounds: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sounds = remember { mutableStateListOf(*SoundLibrary.available(context).toTypedArray()) }
-    val volumes = remember { mutableStateMapOf<String, Float>() }
+    val volumes = rememberSaveable(saver = VolumesSaver) { mutableStateMapOf<String, Float>() }
     val active = volumes.filterValues { it > 0.01f }
+
+    // Al volver de Biblioteca de sonidos, recargar la lista para incluir los recién descargados.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val refreshed = SoundLibrary.available(context)
+                sounds.clear()
+                sounds.addAll(refreshed)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var mixName by remember { mutableStateOf("Mi mezcla") }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri?.let {
-            val name = it.lastPathSegment?.substringAfterLast('/') ?: "Sonido propio"
-            SoundCatalog.addCustomSound(context, name, it)
-            sounds.clear()
-            sounds.addAll(SoundLibrary.available(context))
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val added = withContext(Dispatchers.IO) {
+                val displayName = context.contentResolver
+                    .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0)?.substringBeforeLast('.') else null
+                    }
+                    ?: uri.lastPathSegment?.substringAfterLast('/')
+                    ?: "Sonido propio"
+                SoundCatalog.addCustomSound(context, displayName, uri)
+            }
+            if (added) {
+                val refreshed = withContext(Dispatchers.IO) { SoundLibrary.available(context) }
+                sounds.clear()
+                sounds.addAll(refreshed)
+            }
         }
     }
 
@@ -78,7 +127,7 @@ fun MixerScreen(
             Modifier
                 .fillMaxSize()
                 .padding(start = 16.dp, top = 16.dp, end = 16.dp)
-                // Los botones de acción suben por encima de la barra flotante.
+                // Los botones de acción suben por encima de la barra flotante si está visible.
                 .padding(bottom = 16.dp + LocalBottomBarInset.current),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -103,7 +152,11 @@ fun MixerScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            LazyColumn(Modifier.weight(1f).stretchOverscroll()) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).stretchOverscroll(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 8.dp),
+            ) {
                 // Agrupado por categoría: con 8 sonidos una lista plana obliga a
                 // recorrerla entera para encontrar la fogata.
                 sounds.groupBy { it.category }.forEach { (categoria, grupo) ->
@@ -112,7 +165,7 @@ fun MixerScreen(
                             text = categoria.uppercase(),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
                         )
                     }
                     items(grupo, key = { it.id }) { s ->
@@ -142,7 +195,7 @@ fun MixerScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ClayButton(
-                    text = "Guardar mezcla",
+                    text = "Guardar",
                     onClick = { showSaveDialog = true },
                     enabled = active.isNotEmpty(),
                     modifier = Modifier.weight(1f),
@@ -150,7 +203,7 @@ fun MixerScreen(
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 )
                 ClayButton(
-                    text = "Reproducir mezcla",
+                    text = "Reproducir",
                     onClick = { onPlay(active) },
                     enabled = active.isNotEmpty(),
                     modifier = Modifier.weight(1f),

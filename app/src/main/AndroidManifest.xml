@@ -66,6 +66,10 @@
             android:name=".player.AlarmReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".player.BedtimeReminderReceiver"
+            android:exported="false" />
+
         <service
             android:name=".monitor.SnoreService"
             android:exported="false"

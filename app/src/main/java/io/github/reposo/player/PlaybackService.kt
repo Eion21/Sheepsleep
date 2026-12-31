@@ -69,6 +69,7 @@ class PlaybackService : MediaSessionService() {
                     volumes = args.getFloatArray(PlaybackCommands.KEY_VOLUMES)?.toList().orEmpty(),
                     title = args.getString(PlaybackCommands.KEY_TITLE) ?: "Mi mezcla",
                     fadeInMs = args.getLong(PlaybackCommands.KEY_FADE_MS, 0L),
+                    alarmMode = args.getBoolean(PlaybackCommands.KEY_IS_ALARM, false),
                 )
                 PlaybackCommands.SET_VOLUME.customAction -> engine?.setVolume(
                     id = args.getString(PlaybackCommands.KEY_ID).orEmpty(),

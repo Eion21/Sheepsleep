@@ -26,7 +26,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _lastMix = MutableStateFlow(store.loadLast())
     val lastMix: StateFlow<SavedMix?> = _lastMix.asStateFlow()
 
+    private val _sleepTimerMinutes = MutableStateFlow<Int?>(null)
+    val sleepTimerMinutes: StateFlow<Int?> = _sleepTimerMinutes.asStateFlow()
+
     private var controller: MediaController? = null
+    private val pendingCommands = mutableListOf<(MediaController) -> Unit>()
     private val controllerFuture: ListenableFuture<MediaController>
 
     private val listener = object : Player.Listener {
@@ -40,14 +44,27 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         controllerFuture = MediaController.Builder(app, token).buildAsync()
         controllerFuture.addListener({
             try {
-                controller = controllerFuture.get().also {
-                    it.addListener(listener)
-                    sync(it)
+                controller = controllerFuture.get().also { c ->
+                    c.addListener(listener)
+                    sync(c)
+                    val queued = pendingCommands.toList()
+                    pendingCommands.clear()
+                    queued.forEach { action -> action(c) }
                 }
             } catch (e: Exception) {
+                pendingCommands.clear()
                 // El servicio no está disponible; el mini-reproductor queda oculto.
             }
         }, ContextCompat.getMainExecutor(app))
+    }
+
+    private fun withController(action: (MediaController) -> Unit) {
+        val c = controller
+        if (c != null) {
+            action(c)
+        } else {
+            pendingCommands.add(action)
+        }
     }
 
     private fun sync(player: Player) {
@@ -58,12 +75,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun togglePlay() {
-        val c = controller ?: return
-        if (c.playWhenReady) c.pause() else c.play()
+        withController { c ->
+            if (c.playWhenReady) c.pause() else c.play()
+        }
     }
 
     fun pause() {
-        controller?.pause()
+        withController { it.pause() }
     }
 
     /** [mix]: id de sonido -> volumen (0..1). Reemplaza la mezcla actual y la reproduce. */
@@ -72,17 +90,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val saved = SavedMix(title, mix.toMap())
         store.saveLast(saved)
         _lastMix.value = saved
+        _sleepTimerMinutes.value = null
         val args = Bundle().apply {
             putString(PlaybackCommands.KEY_TITLE, title)
             putStringArray(PlaybackCommands.KEY_IDS, mix.keys.toTypedArray())
             putFloatArray(PlaybackCommands.KEY_VOLUMES, mix.values.toFloatArray())
         }
-        controller?.sendCustomCommand(PlaybackCommands.SET_MIX, args)
+        withController { it.sendCustomCommand(PlaybackCommands.SET_MIX, args) }
     }
 
-    /** Reanuda la última mezcla (si ya está cargada solo da play). */
+    /** Reanuda la última mezcla o usa el preset inicial si nunca se ha reproducido nada. */
     fun playLast() {
-        val last = _lastMix.value ?: return
+        val last = _lastMix.value
+            ?: Presets.all.first().let { SavedMix(it.title, it.layers) }
         val c = controller
         if (c != null && c.mediaItemCount > 0 && c.mediaMetadata.title?.toString() == last.title) {
             c.play()
@@ -96,15 +116,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             putString(PlaybackCommands.KEY_ID, id)
             putFloat(PlaybackCommands.KEY_VOLUME, volume)
         }
-        controller?.sendCustomCommand(PlaybackCommands.SET_VOLUME, args)
+        withController { it.sendCustomCommand(PlaybackCommands.SET_VOLUME, args) }
     }
 
     /** Arma (minutos > 0) o cancela (null) el temporizador de apagado del servicio. */
     fun setSleepTimer(minutes: Int?) {
+        _sleepTimerMinutes.value = minutes?.takeIf { it > 0 }
         val args = Bundle().apply {
             putInt(PlaybackCommands.KEY_MINUTES, minutes ?: 0)
         }
-        controller?.sendCustomCommand(PlaybackCommands.SET_SLEEP_TIMER, args)
+        withController { it.sendCustomCommand(PlaybackCommands.SET_SLEEP_TIMER, args) }
     }
 
     /** Aplica (y persiste en el servicio) el límite de volumen nocturno. */
@@ -112,7 +133,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val args = Bundle().apply {
             putFloat(PlaybackCommands.KEY_CAP, cap)
         }
-        controller?.sendCustomCommand(PlaybackCommands.SET_VOLUME_CAP, args)
+        withController { it.sendCustomCommand(PlaybackCommands.SET_VOLUME_CAP, args) }
     }
 
     /** Guarda una mezcla del usuario en la lista persistente. */
@@ -121,7 +142,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         store.saveMix(SavedMix(title, layers))
     }
 
+    /** Limpia el estado local tras "Borrar todos los datos" en Ajustes. */
+    fun clearSavedState() {
+        _lastMix.value = null
+        _sleepTimerMinutes.value = null
+        pause()
+    }
+
     override fun onCleared() {
+        pendingCommands.clear()
         MediaController.releaseFuture(controllerFuture)
         controller = null
     }

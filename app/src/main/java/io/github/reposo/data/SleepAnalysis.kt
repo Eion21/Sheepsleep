@@ -23,11 +23,13 @@ data class NightReport(
     val interruptions: Int,
     val calmShare: Float,
     val style: SleepStyle,
+    val tooShort: Boolean = false,
 )
 
 object SleepAnalysis {
 
     const val BUCKET_MS = 10_000L
+    const val MIN_SESSION_MINUTES = 5
 
     private const val DURATION_MAX = 50
     private const val CALM_MAX = 30
@@ -61,6 +63,18 @@ object SleepAnalysis {
         goalMinutes: Int,
     ): NightReport {
         val durationMinutes = ((endMs - startMs).coerceAtLeast(0) / 60_000L).toInt()
+        if (durationMinutes < MIN_SESSION_MINUTES) {
+            return NightReport(
+                score = 0,
+                durationPart = 0,
+                calmPart = 0,
+                interruptionsPart = 0,
+                interruptions = 0,
+                calmShare = 0f,
+                style = SleepStyle.SONADORA,
+                tooShort = true,
+            )
+        }
         val goal = if (goalMinutes > 0) goalMinutes else DEFAULT_GOAL_MINUTES
         val durationPart = (DURATION_MAX * min(1f, durationMinutes.toFloat() / goal)).roundToInt()
 

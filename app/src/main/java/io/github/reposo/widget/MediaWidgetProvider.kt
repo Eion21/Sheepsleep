@@ -95,13 +95,26 @@ class MediaWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_media)
             val playing = WidgetState.isPlaying(context)
 
+            val title = WidgetState.title(context)
             views.setTextViewText(
                 R.id.widget_title,
-                WidgetState.title(context) ?: context.getString(R.string.widget_idle),
+                title ?: context.getString(R.string.widget_idle),
+            )
+            views.setTextViewText(
+                R.id.widget_state,
+                when {
+                    title == null -> ""
+                    playing -> "Reproduciendo"
+                    else -> "Pausado"
+                },
             )
             views.setImageViewResource(
                 R.id.widget_play,
                 if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+            )
+            views.setContentDescription(
+                R.id.widget_play,
+                context.getString(if (playing) R.string.pause else R.string.play),
             )
 
             val openApp = PendingIntent.getActivity(

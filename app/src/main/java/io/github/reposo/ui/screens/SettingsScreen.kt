@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.reposo.BuildConfig
 import io.github.reposo.data.AppUpdateChecker
+import io.github.reposo.data.MovementBucket
 import io.github.reposo.data.SettingsStore
 import io.github.reposo.data.SleepExporter
 import io.github.reposo.data.SleepSession
@@ -41,7 +42,10 @@ import io.github.reposo.ui.theme.ClaySlider
 import io.github.reposo.ui.theme.claySwitchColors
 import io.github.reposo.ui.theme.ReposoThemeMode
 import io.github.reposo.ui.theme.ReposoTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -51,6 +55,7 @@ fun SettingsScreen(
     onPlayMix: (SavedMix) -> Unit = {},
     sessions: List<SleepSession> = emptyList(),
     snoreClips: List<SnoreClip> = emptyList(),
+    movementBuckets: List<MovementBucket> = emptyList(),
     onClearAllData: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -80,6 +85,16 @@ fun SettingsScreen(
     }
 
     var savedMixes by remember { mutableStateOf(mixStore.loadMixes()) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                savedMixes = mixStore.loadMixes()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var mixToRename by remember { mutableStateOf<SavedMix?>(null) }
     var newMixName by remember { mutableStateOf("") }
@@ -111,10 +126,10 @@ fun SettingsScreen(
         } else {
             items(savedMixes, key = { it.title }) { mix ->
                 ClayCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPlayMix(mix) },
+                    modifier = Modifier.fillMaxWidth(),
                     padding = 16.dp,
+                    onClick = { onPlayMix(mix) },
+                    popIn = false,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically
@@ -199,7 +214,7 @@ fun SettingsScreen(
                     ClaySlider(
                         value = fadeOutMinutes.toFloat(),
                         onValueChange = {
-                            fadeOutMinutes = it.toInt()
+                            fadeOutMinutes = it.roundToInt()
                             settings.fadeOutMinutes = fadeOutMinutes
                         },
                         valueRange = 5f..60f,
@@ -240,7 +255,7 @@ fun SettingsScreen(
                     ClaySlider(
                         value = clipRetentionDays.toFloat(),
                         onValueChange = {
-                            clipRetentionDays = it.toInt()
+                            clipRetentionDays = it.roundToInt()
                             settings.clipRetentionDays = clipRetentionDays
                         },
                         valueRange = SettingsStore.MIN_CLIP_RETENTION_DAYS.toFloat()..
@@ -265,8 +280,8 @@ fun SettingsScreen(
                         value = sleepGoalMinutes.toFloat(),
                         onValueChange = {
                             // Grid de media hora: el snap del slider + el redondeo
-                            // evitan objetivos como "7 h 03 min".
-                            sleepGoalMinutes = (it.toInt() / 30) * 30
+                            // evitan objetivos como "7 h 03 min" o truncar 8h a 7h30.
+                            sleepGoalMinutes = (it / 30f).roundToInt() * 30
                             settings.sleepGoalMinutes = sleepGoalMinutes
                         },
                         valueRange = SettingsStore.MIN_SLEEP_GOAL_MINUTES.toFloat()..
@@ -358,14 +373,22 @@ fun SettingsScreen(
                     Text("Tus datos de sueño", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
-                            val uri = SleepExporter.exportCsv(context, sessions)
-                            share(context, uri, "text/csv")
+                            scope.launch {
+                                val uri = withContext(Dispatchers.IO) {
+                                    SleepExporter.exportCsv(context, sessions, movementBuckets, sleepGoalMinutes)
+                                }
+                                share(context, uri, "text/csv")
+                            }
                         }) {
                             Text("Exportar CSV", color = MaterialTheme.colorScheme.primary)
                         }
                         OutlinedButton(onClick = {
-                            val uri = SleepExporter.exportJson(context, sessions, snoreClips)
-                            share(context, uri, "application/json")
+                            scope.launch {
+                                val uri = withContext(Dispatchers.IO) {
+                                    SleepExporter.exportJson(context, sessions, snoreClips, movementBuckets, sleepGoalMinutes)
+                                }
+                                share(context, uri, "application/json")
+                            }
                         }) {
                             Text("Exportar JSON", color = MaterialTheme.colorScheme.primary)
                         }
@@ -487,6 +510,7 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
+                    savedMixes = emptyList()
                     onClearAllData?.invoke()
                 }) {
                     Text("Borrar", color = MaterialTheme.colorScheme.error)
@@ -506,9 +530,12 @@ private fun share(context: android.content.Context, uri: android.net.Uri, mime: 
         putExtra(android.content.Intent.EXTRA_STREAM, uri)
         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(
-        android.content.Intent.createChooser(intent, "Compartir datos de Sheepsleep"),
-    )
+    try {
+        context.startActivity(
+            android.content.Intent.createChooser(intent, "Compartir datos de Sheepsleep"),
+        )
+    } catch (_: Exception) {
+    }
 }
 
 /**

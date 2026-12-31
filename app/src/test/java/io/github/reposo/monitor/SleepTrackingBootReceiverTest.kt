@@ -73,4 +73,25 @@ class SleepTrackingBootReceiverTest {
 
         assertNull(shadowOf(context).getNextStartedService())
     }
+
+    @Test
+    fun `tras reiniciar reprograma la alarma y el recordatorio solo si estan activos`() = runTest {
+        val settings = io.github.reposo.data.SettingsStore(context)
+        val alarmManager = context.getSystemService(android.app.AlarmManager::class.java)
+        val shadowAlarm = shadowOf(alarmManager)
+
+        settings.alarmEnabled = false
+        settings.bedtimeReminderEnabled = false
+        SleepTrackingBootReceiver.resumeIfNeeded(context)
+        assertEquals(0, shadowAlarm.scheduledAlarms.size)
+
+        settings.alarmEnabled = true
+        settings.alarmHour = 7
+        settings.alarmMinute = 15
+        settings.bedtimeReminderEnabled = true
+        settings.bedtimeHour = 22
+        settings.bedtimeMinute = 45
+        SleepTrackingBootReceiver.resumeIfNeeded(context)
+        assertEquals(2, shadowAlarm.scheduledAlarms.size)
+    }
 }

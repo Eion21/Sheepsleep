@@ -94,6 +94,39 @@ class SettingsStore(context: Context) {
                 .apply()
         }
 
+    /** Reproducir sonido relajante automáticamente al iniciar una noche. */
+    var sleepSoundEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SLEEP_SOUND_ENABLED, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SLEEP_SOUND_ENABLED, value).apply()
+        }
+
+    /** Recordatorio diario de hora de dormir. */
+    var bedtimeReminderEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BEDTIME_REMINDER_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_BEDTIME_REMINDER_ENABLED, value).apply()
+        }
+
+    var bedtimeHour: Int
+        get() = prefs.getInt(KEY_BEDTIME_HOUR, 22).coerceIn(0, 23)
+        set(value) {
+            prefs.edit().putInt(KEY_BEDTIME_HOUR, value.coerceIn(0, 23)).apply()
+        }
+
+    var bedtimeMinute: Int
+        get() = prefs.getInt(KEY_BEDTIME_MINUTE, 30).coerceIn(0, 59)
+        set(value) {
+            prefs.edit().putInt(KEY_BEDTIME_MINUTE, value.coerceIn(0, 59)).apply()
+        }
+
+    /** Iniciar automáticamente el muestreo de movimiento al comenzar una noche. */
+    var autoMonitor: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_MONITOR, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AUTO_MONITOR, value).apply()
+        }
+
     companion object {
         const val KEY_FADE_OUT_MINUTES = "fade_out_minutes"
         const val KEY_NIGHT_VOLUME_LIMIT = "night_volume_limit"
@@ -105,6 +138,11 @@ class SettingsStore(context: Context) {
         const val KEY_SNORE_ACTIVE = "snore_active"
         const val KEY_SNORE_START_MS = "snore_start_ms"
         const val KEY_CLIP_RETENTION_DAYS = "clip_retention_days"
+        const val KEY_SLEEP_SOUND_ENABLED = "sleep_sound_enabled"
+        const val KEY_BEDTIME_REMINDER_ENABLED = "bedtime_reminder_enabled"
+        const val KEY_BEDTIME_HOUR = "bedtime_hour"
+        const val KEY_BEDTIME_MINUTE = "bedtime_minute"
+        const val KEY_AUTO_MONITOR = "auto_monitor"
 
         /**
          * Días que se conservan los clips. Mínimo 1: un 0 borraría todo nada más

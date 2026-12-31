@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +34,7 @@ import io.github.reposo.ui.theme.ReposoThemeMode
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 @Composable
 fun StatsScreen(
@@ -41,9 +43,14 @@ fun StatsScreen(
     onOpenSnore: () -> Unit = {},
     movementBuckets: List<MovementBucket> = emptyList(),
     sleepGoalMinutes: Int = 480,
+    onDeleteSession: (SleepSession) -> Unit = {},
 ) {
-    val done = sessions.filter { it.endMs != null }
-    val dayClips = snoreClips.count { it.startMs >= System.currentTimeMillis() - 24L * 3600_000 }
+    val done = remember(sessions) { sessions.filter { it.endMs != null } }
+    val dayClips = remember(snoreClips) {
+        val cutoff = System.currentTimeMillis() - 24L * 3600_000
+        snoreClips.count { it.startMs >= cutoff }
+    }
+    var sessionToDelete by remember { mutableStateOf<SleepSession?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -86,30 +93,58 @@ fun StatsScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatCard(formatDuration(last.endMs!! - last.startMs), "En la cama", Modifier.weight(1f))
-                        StatCard("${lastReport.score}", "Puntaje", Modifier.weight(1f))
-                        StatCard(styleLabel(lastReport.style), "Estilo", Modifier.weight(1f))
+                        StatCard(if (lastReport.tooShort) "—" else "${lastReport.score}", "Puntaje", Modifier.weight(1f))
+                        StatCard(if (lastReport.tooShort) "Corta" else styleLabel(lastReport.style), "Estilo", Modifier.weight(1f))
                     }
                 }
                 item {
                     BarChartCard(done)
                 }
                 item {
-                    SleepHeatmapCard(done)
+                    SleepHeatmapCard(done, sleepGoalMinutes)
                 }
                 item { SleepPhasesCard(done, movementBuckets) }
                 item { RestlessMomentsCard(done, movementBuckets) }
                 item { Text("Historial", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground) }
                 items(done, key = { it.id }) { s ->
-                    ClayCard(modifier = Modifier.fillMaxWidth(), padding = 0.dp) {
+                    ClayCard(modifier = Modifier.fillMaxWidth(), padding = 0.dp, popIn = false) {
                         ListItem(
                             headlineContent = { Text(formatDateTime(s.startMs), color = MaterialTheme.colorScheme.onSurface) },
                             supportingContent = { Text("En la cama: ${formatDuration(s.endMs!! - s.startMs)}", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            trailingContent = {
+                                IconButton(onClick = { sessionToDelete = s }) {
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = "Eliminar sesión",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
                     }
                 }
             }
         }
+    }
+
+    sessionToDelete?.let { session ->
+        AlertDialog(
+            onDismissRequest = { sessionToDelete = null },
+            title = { Text("¿Eliminar esta sesión?") },
+            text = { Text("Se borrará el registro del ${formatDateTime(session.startMs)}.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteSession(session)
+                    sessionToDelete = null
+                }) {
+                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { sessionToDelete = null }) { Text("Cancelar") }
+            },
+        )
     }
 }
 
@@ -200,26 +235,31 @@ private fun BarChartCard(sessions: List<SleepSession>) {
 }
 
 @Composable
-private fun SleepHeatmapCard(sessions: List<SleepSession>) {
+private fun SleepHeatmapCard(sessions: List<SleepSession>, sleepGoalMinutes: Int) {
     val zone = ZoneId.systemDefault()
     val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(zone)
-    val sessionMap = remember(sessions) { sessions.associateBy { formatter.format(Instant.ofEpochMilli(it.startMs)) } }
+    // Suma todas las sesiones del mismo día (siesta + noche) en lugar de sobrescribir.
+    val durationByDate = remember(sessions) {
+        sessions.groupBy { formatter.format(Instant.ofEpochMilli(it.startMs)) }
+            .mapValues { (_, list) -> list.sumOf { ((it.endMs ?: it.startMs) - it.startMs).coerceAtLeast(0L) } }
+    }
 
+    val goalMs = (sleepGoalMinutes.coerceAtLeast(60) * 60_000L).toFloat()
     val today = Instant.now().atZone(zone).toLocalDate()
-    val startDate = today.minusDays(84) // 12 weeks
+    val startDate = today.minusDays(83) // exactas 84 días = 12 semanas completas
 
-    val days = remember(sessions) {
+    val days = remember(durationByDate, goalMs, today) {
         val list = mutableListOf<Triple<String, Long, Int>>()
         var current = startDate
         while (!current.isAfter(today)) {
             val iso = current.toString()
-            val session = sessionMap[iso]
-            val duration = session?.let { (it.endMs!! - it.startMs) } ?: 0L
+            val duration = durationByDate[iso] ?: 0L
+            val ratio = if (duration > 0L) duration / goalMs else 0f
             val level = when {
-                duration >= 8 * 3600_000L -> 4
-                duration >= 6 * 3600_000L -> 3
-                duration >= 4 * 3600_000L -> 2
-                duration > 0 -> 1
+                ratio >= 1.0f -> 4
+                ratio >= 0.75f -> 3
+                ratio >= 0.5f -> 2
+                duration > 0L -> 1
                 else -> 0
             }
             list.add(Triple(iso, duration, level))
@@ -228,7 +268,14 @@ private fun SleepHeatmapCard(sessions: List<SleepSession>) {
         list
     }
 
-    val totalHours = sessions.sumOf { (it.endMs!! - it.startMs) } / 3600_000L
+    val totalMs = remember(sessions) {
+        sessions.sumOf { ((it.endMs ?: it.startMs) - it.startMs).coerceAtLeast(0L) }
+    }
+    val totalLabel = if (totalMs >= 3600_000L) {
+        "${totalMs / 3600_000L} hrs en total"
+    } else {
+        "${formatDuration(totalMs)} en total"
+    }
     var selectedDayInfo by remember { mutableStateOf<String?>(null) }
 
     ClayCard(Modifier.fillMaxWidth()) {
@@ -239,7 +286,7 @@ private fun SleepHeatmapCard(sessions: List<SleepSession>) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Calendario de sueño", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text("$totalHours hrs en total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(totalLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             val weeks = days.chunked(7)
@@ -264,8 +311,7 @@ private fun SleepHeatmapCard(sessions: List<SleepSession>) {
                                     .clip(RoundedCornerShape(5.dp))
                                     .background(color)
                                     .clickable {
-                                        val hours = duration / 3600_000.toFloat()
-                                        selectedDayInfo = if (duration > 0) "$date: %.1f horas de sueño".format(hours) else "$date: Sin registro"
+                                        selectedDayInfo = if (duration > 0L) "$date: ${formatDuration(duration)}" else "$date: Sin registro"
                                     }
                             )
                         }
@@ -298,9 +344,9 @@ private fun SleepHeatmapCard(sessions: List<SleepSession>) {
                     }
                     Box(
                         modifier = Modifier
-                            .size(12.dp)
                             .padding(horizontal = 2.dp)
-                            .clip(RoundedCornerShape(2.dp))
+                            .size(12.dp)
+                            .clip(RoundedCornerShape(3.dp))
                             .background(color)
                     )
                 }
@@ -353,18 +399,27 @@ private fun restlessMoments(sessionBuckets: List<MovementBucket>): List<Pair<Lon
 @Composable
 private fun phaseColor(score: Int): Color = when (score) {
     0 -> MaterialTheme.colorScheme.primary
-    1 -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-    2 -> MaterialTheme.colorScheme.secondary
+    1 -> Color(0xFF4FC3F7)
+    2 -> Color(0xFFFFB74D)
     else -> MaterialTheme.colorScheme.error
 }
 
 @Composable
 private fun SleepPhasesCard(sessions: List<SleepSession>, buckets: List<MovementBucket>) {
     val session = remember(sessions, buckets) { sessionWithData(sessions, buckets) }
+    val isLatest = session != null && session.id == sessions.firstOrNull()?.id
 
     ClayCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Fases de sueño", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                text = if (session != null && !isLatest) {
+                    "Fases de sueño · ${formatDateTime(session.startMs)}"
+                } else {
+                    "Fases de sueño"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
 
             if (session == null) {
                 Text(
@@ -380,7 +435,7 @@ private fun SleepPhasesCard(sessions: List<SleepSession>, buckets: List<Movement
                 inSession
                     .groupBy { (it.startMs - session.startMs) / PHASE_BIN_MS }
                     .toSortedMap()
-                    .map { (_, list) -> list.map { it.score }.average().toInt().coerceIn(0, 3) }
+                    .map { (_, list) -> list.map { it.score }.average().roundToInt().coerceIn(0, 3) }
             }
             val quietPct = if (inSession.isEmpty()) 0
             else inSession.count { it.score == 0 } * 100 / inSession.size
@@ -511,7 +566,7 @@ private fun SnoreSummaryCard(
     lastClipMs: Long?,
     onClick: () -> Unit,
 ) {
-    ClayCard(Modifier.fillMaxWidth().clickable { onClick() }) {
+    ClayCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

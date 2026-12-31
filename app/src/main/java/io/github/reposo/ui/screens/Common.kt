@@ -8,10 +8,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.reposo.player.Preset
 import java.time.Instant
@@ -54,9 +56,16 @@ fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun PresetRow(preset: Preset, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(preset.title) },
-        supportingContent = { Text(preset.subtitle) },
-        leadingContent = { Icon(Icons.Rounded.PlayCircle, contentDescription = "Reproducir") },
+        headlineContent = { Text(preset.title, color = MaterialTheme.colorScheme.onSurface) },
+        supportingContent = { Text(preset.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        leadingContent = {
+            Icon(
+                Icons.Rounded.PlayCircle,
+                contentDescription = "Reproducir",
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = onClick),
     )
 }
