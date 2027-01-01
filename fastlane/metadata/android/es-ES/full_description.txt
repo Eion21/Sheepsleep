@@ -1,0 +1,15 @@
+Sheepsleep es una app gratuita, de código abierto (MIT) y 100 % local para dormir mejor, relajarte con mezclas de audio en capas y despertar de forma suave. Sin cuentas, sin nube, sin servicios de Google y sin anuncios.
+
+Todo el seguimiento, las notas y los clips de ronquidos permanecen en tu dispositivo.
+
+Características principales:
+• Mezclador de sonidos en capas: 8 sonidos sintetizados en bucle continuo (ruido blanco, rosa y marrón, lluvia, olas, viento, bosque nocturno y fogata) con volumen independiente y fundidos fiables con la pantalla apagada.
+• Prado semanal y Oveja Guardiana: cada semana tu descanso, constancia y rutinas de relajación suben el rango de tu oveja guardiana (Básico 1 a Maestro 5) y desbloquean escenas nocturnas.
+• Borregodex (24 posturas): descubre ilustraciones originales en estilo claymorphism (sosegada, soñadora e inquieta, de 1★ a 4★) según tu Poder de Descanso.
+• Investigación Matutina de 3 pasos: curva continua de 3 bandas, sello ganado, puntaje animado de 0 a 100 comparado con tu propia media histórica y revelado de borregas.
+• Cartilla de hora de dormir y siestas: gana sellos al dormir dentro de tu ventana (-90 a +30 min), mide tu regularidad semanal (S a D) y registra hasta 2 sesiones por día lógico (tope de 100 pts).
+• Modo noche y alarma inteligente: 4 escenas desbloqueables, atenuación automática y modo boca abajo, deslizador para despertar y ventana inteligente opcional (Exacta, 15 o 30 min) conectada al acelerómetro.
+• Detección local de ronquidos y respiración 4-7-8: graba solo los momentos fuertes en WAV dentro del sandbox de la app y relájate antes de dormir.
+• Detalle del historial y exportación: revisa cada noche con etiquetas y notas personales, exporta en CSV o JSON o borra todos tus datos con un toque.
+
+Diseño claymorphism cuidado con temas Claro, Oscuro y AMOLED negro puro.

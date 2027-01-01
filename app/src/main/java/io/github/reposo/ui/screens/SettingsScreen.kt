@@ -85,6 +85,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
+        if (!BuildConfig.ENABLE_IN_APP_UPDATES) return@LaunchedEffect
         val info = AppUpdateChecker.check()
         if (info != null && info.version != settings.ignoredUpdateTag) {
             update = info

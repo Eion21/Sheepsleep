@@ -1,0 +1,5 @@
+• Prado semanal con Oveja Guardiana (Básico 1 → Maestro 5) y 4 escenas nocturnas desbloqueables.
+• Borregodex con 24 posturas originales e Investigación Matutina de 3 pasos con curva continua.
+• Cartilla semanal de hora de dormir (S–D), siestas (tope 100 pts) y clasificación relativa.
+• Alarma inteligente real (15/30 min), modo boca abajo, desliza para despertar y detalle con notas.
+• Correcciones de audio con pantalla apagada, alarma setAlarmClock, SnoreService, respiración 4-7-8 y AMOLED puro.

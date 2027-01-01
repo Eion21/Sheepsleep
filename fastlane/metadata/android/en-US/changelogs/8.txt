@@ -1,0 +1,4 @@
+• Full F-Droid & IzzyOnDroid readiness: new fdroid flavor omitting REQUEST_INSTALL_PACKAGES and the in-app updater.
+• The github flavor keeps optional automatic GitHub Releases updates.
+• Disabled dependenciesInfo block for reproducible builds.
+• Bilingual Fastlane metadata (EN/ES) with icon, feature graphics, and fresh v1.4 screenshots.

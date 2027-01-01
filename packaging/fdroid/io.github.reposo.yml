@@ -1,0 +1,27 @@
+Categories:
+  - Sports & Health
+  - Multimedia
+License: MIT
+AuthorName: Eion21
+SourceCode: https://github.com/Eion21/Sheepsleep
+IssueTracker: https://github.com/Eion21/Sheepsleep/issues
+Changelog: https://github.com/Eion21/Sheepsleep/releases
+
+AutoName: Sheepsleep
+
+RepoType: git
+Repo: https://github.com/Eion21/Sheepsleep.git
+
+Builds:
+  - versionName: 1.4.1
+    versionCode: 8
+    commit: v1.4.1
+    subdir: app
+    gradle:
+      - fdroid
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+UpdateCheckData: app/build.gradle.kts|versionCode\s*=\s*(\d+)|.|versionName\s*=\s*"([^"]+)"
+CurrentVersion: 1.4.1
+CurrentVersionCode: 8

@@ -1,0 +1,15 @@
+Sheepsleep is a free, open-source (MIT), 100% local Android app to help you fall asleep faster, track your nights, and wake up gently. No accounts, no cloud, no Google Play Services, and no ads.
+
+All sleep logs, notes, and snore audio clips stay strictly on your device.
+
+Key features:
+• Layered sound mixer: 8 synthesized seamless-loop sounds (white, pink and brown noise, rain, waves, wind, night forest, and crackling fire) with per-layer volume and reliable screen-off fades.
+• Weekly Meadow & Guardian Sheep: grow your clay-style Guardian Sheep from Básico 1 to Maestro 5 through sleep scores, bedtime stamps, and wind-down habits.
+• Borregodex (24 sleep poses): collect 24 original sheep sleep illustrations (calm, dreamy, and restless, 1★–4★) unlocked by your Drowsy Power.
+• 3-Step Morning Research: continuous 3-band sleep curve, earned bedtime stamp, animated 0–100 score with relative baseline classification, and pose reveals.
+• Bedtime stamp card & naps: earn weekly stamps within your bedtime window (-90 to +30 min), track weekly regularity (S–D), and log up to 2 sessions per logical day (100-pt daily cap).
+• Night mode & smart alarm: 4 unlockable night scenes, auto-dim and face-down mode, slide-to-wake bar, and optional smart wake window (exact, 15, or 30 min) driven by the accelerometer.
+• Local snore recording & 4-7-8 breathing: volume-triggered WAV recording inside the app sandbox plus a guided breathing exercise.
+• Session details & full data control: add tags and notes to any night, export CSV or JSON, or wipe all data anytime.
+
+Crafted with a custom claymorphism theme in Light, Dark, and pure black AMOLED modes.

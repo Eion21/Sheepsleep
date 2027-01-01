@@ -6,12 +6,13 @@
 
 **Sleep and relaxation for Android. Free, open source, 100 % local.**
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.4.0-blue?style=flat-square)](https://github.com/Eion21/Sheepsleep/releases)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.4.1-blue?style=flat-square)](https://github.com/Eion21/Sheepsleep/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![Licencia](https://img.shields.io/badge/licencia-MIT-green?style=flat-square)](LICENSE)
 [![Tests](https://img.shields.io/badge/tests-87%20passing-brightgreen?style=flat-square)](#pruebas)
+[![Obtainium](https://img.shields.io/badge/Obtainium-Instalar-8F73F0?style=flat-square&logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/Eion21/Sheepsleep)
 
 [Español](#español) · [English](#english)
 
@@ -25,8 +26,15 @@
 
 Sin cuentas · Sin nube · Sin servicios de Google · Sin anuncios
 
+### Descargar
+
+- **GitHub Releases**: [Descargar `sheepsleep-1.4.1.apk`](https://github.com/Eion21/Sheepsleep/releases/latest) (APK firmado con comprobación opcional de actualizaciones).
+- **Obtainium (1 toque)**: [Añadir Sheepsleep a Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/Eion21/Sheepsleep).
+- **F-Droid / IzzyOnDroid**: receta lista en [`packaging/fdroid/io.github.reposo.yml`](packaging/fdroid/io.github.reposo.yml) y guía de envío en [`docs/PROMOCION.md`](docs/PROMOCION.md).
+
 ### Contenido
 
+- [Descargar](#descargar)
 - [Características](#características)
 - [Privacidad](#privacidad)
 - [Capturas de pantalla](#capturas-de-pantalla)
@@ -65,22 +73,23 @@ Todo se queda en tu dispositivo:
 - No se sube nada a ningún servidor.
 - Puedes exportarlos (CSV/JSON) o borrarlos por completo en **Ajustes → Tus datos de sueño**.
 
-La única conexión externa es la comprobación de actualizaciones contra GitHub Releases.
+El flavor `github` realiza una única conexión opcional contra GitHub Releases para avisar de nuevas versiones (`REQUEST_INSTALL_PACKAGES`). El flavor `fdroid` omite `REQUEST_INSTALL_PACKAGES` y desactiva en tiempo de compilación el comprobador de actualizaciones (`BuildConfig.ENABLE_IN_APP_UPDATES = false`).
 
 ### Capturas de pantalla
 
-| Inicio | Modo noche | Estadísticas |
-| :---: | :---: | :---: |
-| <img src="docs/img/inicio.jpg" width="240" alt="Pantalla de inicio"> | <img src="docs/img/modo-noche.jpg" width="240" alt="Salvapantallas nocturno"> | <img src="docs/img/estadisticas.jpg" width="240" alt="Pantalla de estadísticas"> |
-| Mezclas, objetivo de sueño y ovejitas | Reloj, luna y tus mezclas | Actividad, calendario y fases |
+| Inicio | Borregodex | Modo noche | Estadísticas |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/img/inicio.jpg" width="190" alt="Pantalla de inicio"> | <img src="docs/img/borregodex.jpg" width="190" alt="Borregodex"> | <img src="docs/img/modo-noche.jpg" width="190" alt="Salvapantallas nocturno"> | <img src="docs/img/estadisticas.jpg" width="190" alt="Pantalla de estadísticas"> |
+| Prado semanal, mezclas y objetivo | 24 posturas coleccionables | Reloj, luna y alarma inteligente | Calor, actividad y curva de 3 bandas |
 
 ### Compilar
 
 **Requisitos**: Android Studio Ladybug o superior, JDK 17, `compileSdk 37`, `minSdk 26`.
 
 ```bash
-./gradlew :app:assembleDebug     # APK de depuración
-./gradlew :app:assembleRelease   # APK de release (sin firmar si no hay keystore)
+./gradlew :app:assembleGithubDebug     # APK debug (flavor github)
+./gradlew :app:assembleGithubRelease   # APK release con auto-actualizador GitHub
+./gradlew :app:assembleFdroidRelease   # APK release FOSS limpio (sin REQUEST_INSTALL_PACKAGES)
 ```
 
 Para firmar el APK de release con tu propio keystore, sigue [docs/FIRMA.md](docs/FIRMA.md).
@@ -225,6 +234,12 @@ without sending a single byte to a server.
 | ⏰ **Routine & smart alarm** | Bedtime reminder and weekly stamp card (`-90` to `+30 min`), exact `setAlarmClock` alarm, and optional smart wake window (15 / 30 min). |
 | 📤 **Your data** | Export to CSV or JSON (including score, style, tags and notes), or delete everything from Settings. |
 
+### Download
+
+- **GitHub Releases**: [Download `sheepsleep-1.4.1.apk`](https://github.com/Eion21/Sheepsleep/releases/latest) (signed APK with optional update checks).
+- **Obtainium (1-tap)**: [Add Sheepsleep to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/Eion21/Sheepsleep).
+- **F-Droid / IzzyOnDroid**: recipe ready at [`packaging/fdroid/io.github.reposo.yml`](packaging/fdroid/io.github.reposo.yml) and submission guide at [`docs/PROMOCION.md`](docs/PROMOCION.md).
+
 ### Design
 
 A custom *claymorphism* theme: matte surfaces with warm light, a subtle plasticine
@@ -238,15 +253,16 @@ Everything stays on your device:
 - Nothing is uploaded anywhere.
 - Export them (CSV/JSON) or wipe them completely in **Settings → Your sleep data**.
 
-The only outbound request is the update check against GitHub Releases.
+The `github` flavor makes a single optional request to GitHub Releases to check for updates (`REQUEST_INSTALL_PACKAGES`). The `fdroid` flavor omits `REQUEST_INSTALL_PACKAGES` and disables the in-app update checker at compile time (`BuildConfig.ENABLE_IN_APP_UPDATES = false`).
 
 ### Build
 
 **Requirements**: Android Studio Ladybug or newer, JDK 17, `compileSdk 37`, `minSdk 26`.
 
 ```bash
-./gradlew :app:assembleDebug     # debug APK
-./gradlew :app:assembleRelease   # release APK (unsigned without a keystore)
+./gradlew :app:assembleGithubDebug     # debug APK (github flavor)
+./gradlew :app:assembleGithubRelease   # release APK with GitHub updater
+./gradlew :app:assembleFdroidRelease   # clean FOSS APK (no REQUEST_INSTALL_PACKAGES)
 ```
 
 See [docs/FIRMA.md](docs/FIRMA.md) for release signing. Without

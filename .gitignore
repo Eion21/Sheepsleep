@@ -40,3 +40,8 @@ design-lab/
 
 # APKs de release: se adjuntan a la release de GitHub, no al historial.
 *.apk
+
+# Estudio de video promocional (dependencias y renders MP4/WAV generados)
+promo/node_modules/
+promo/out/
+promo/package-lock.json

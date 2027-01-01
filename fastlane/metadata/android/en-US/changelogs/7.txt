@@ -1,0 +1,5 @@
+• Weekly Meadow with Guardian Sheep (Básico 1 → Maestro 5) and 4 unlockable night scenes.
+• Borregodex with 24 original poses & 3-step Morning Research with continuous 3-band curve.
+• Weekly bedtime stamp card (S–D), nap support (100-pt cap), and relative sleep-style baseline.
+• Real smart wake alarm (15/30 min), face-down dimming, slide-to-wake, and session notes.
+• Fixes for screen-off fades, setAlarmClock, SnoreService, 4-7-8 breathing, and pure AMOLED mode.

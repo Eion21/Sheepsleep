@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Etiqueta git a compilar y publicar (ej. v1.4.0)'
+        description: 'Etiqueta git a compilar y publicar (ej. v1.4.1)'
         required: true
         type: string
 
@@ -37,7 +37,7 @@ jobs:
           ref: ${{ steps.meta.outputs.tag }}
 
       - name: Configurar JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -60,7 +60,7 @@ jobs:
         run: |
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/sheepsleep.jks"
 
-      - name: Ejecutar pruebas unitarias y compilar release firmado
+      - name: Ejecutar pruebas y compilar flavors github y fdroid
         env:
           SHEEPSLEEP_STORE_FILE: ${{ runner.temp }}/sheepsleep.jks
           SHEEPSLEEP_STORE_PASSWORD: ${{ secrets.SHEEPSLEEP_STORE_PASSWORD }}
@@ -68,14 +68,27 @@ jobs:
           SHEEPSLEEP_KEY_PASSWORD: ${{ secrets.SHEEPSLEEP_KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
+          ./gradlew :app:testGithubDebugUnitTest :app:testFdroidDebugUnitTest :app:assembleGithubRelease :app:assembleFdroidRelease --no-daemon
 
-      - name: Verificar firma del APK
+      - name: Verificar permisos por flavor y firma del APK
         env:
           APK_NAME: ${{ steps.meta.outputs.apk }}
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
-          cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+          AAPT2="$SDK_ROOT/build-tools/37.0.0/aapt2"
+          GITHUB_APK="app/build/outputs/apk/github/release/app-github-release.apk"
+          FDROID_APK="app/build/outputs/apk/fdroid/release/app-fdroid-release.apk"
+
+          "$AAPT2" dump permissions "$GITHUB_APK" | grep -q "REQUEST_INSTALL_PACKAGES"
+          echo "OK: github APK incluye REQUEST_INSTALL_PACKAGES"
+
+          if "$AAPT2" dump permissions "$FDROID_APK" | grep -q "REQUEST_INSTALL_PACKAGES"; then
+            echo "ERROR: fdroid APK no debe incluir REQUEST_INSTALL_PACKAGES"
+            exit 1
+          fi
+          echo "OK: fdroid APK no incluye REQUEST_INSTALL_PACKAGES"
+
+          cp "$GITHUB_APK" "$APK_NAME"
           "$SDK_ROOT/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK_NAME"
           ls -lh "$APK_NAME"
 
