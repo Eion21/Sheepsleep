@@ -1,0 +1,16 @@
+{
+  "name": "sheepsleep-promo-studio",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenMotion-style video-as-code studio for Sheepsleep using Three.js, CSS/HTML motion graphics, headless Chrome, and ffmpeg.",
+  "scripts": {
+    "soundtrack": "python3 make_soundtrack.py",
+    "render:all": "node render.mjs --all",
+    "render:preview": "node render.mjs --preview"
+  },
+  "dependencies": {
+    "puppeteer-core": "^24.0.0",
+    "three": "^0.172.0"
+  }
+}
