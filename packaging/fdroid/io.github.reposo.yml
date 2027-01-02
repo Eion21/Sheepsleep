@@ -1,8 +1,10 @@
 Categories:
-  - Sports & Health
-  - Multimedia
+  - Health Manager
+  - Ambient Sound
 License: MIT
 AuthorName: Eion21
+AuthorWebSite: https://github.com/Eion21
+WebSite: https://github.com/Eion21/Sheepsleep
 SourceCode: https://github.com/Eion21/Sheepsleep
 IssueTracker: https://github.com/Eion21/Sheepsleep/issues
 Changelog: https://github.com/Eion21/Sheepsleep/releases
@@ -15,13 +17,13 @@ Repo: https://github.com/Eion21/Sheepsleep.git
 Builds:
   - versionName: 1.4.1
     versionCode: 8
-    commit: v1.4.1
+    commit: 808fcec5eff257520a3e7a870f8dd5c8a1b7da1d
     subdir: app
     gradle:
       - fdroid
+    prebuild: sed -i '/^plugins {/,/^}/d' ../settings.gradle.kts
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-UpdateCheckData: app/build.gradle.kts|versionCode\s*=\s*(\d+)|.|versionName\s*=\s*"([^"]+)"
 CurrentVersion: 1.4.1
 CurrentVersionCode: 8

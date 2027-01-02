@@ -38,10 +38,15 @@ El proyecto ya incluye el flavor `fdroid` limpio (`BuildConfig.ENABLE_IN_APP_UPD
 
 **Opción B — Merge Request directo en `fdroiddata`:**
 1. Crea/inicia sesión en **GitLab** (<https://gitlab.com/fdroid/fdroiddata>).
-2. Haz un *Fork* de `fdroid/fdroiddata`.
-3. Crea una rama nueva (ej. `add-io.github.reposo`).
-4. Copia [packaging/fdroid/io.github.reposo.yml](../packaging/fdroid/io.github.reposo.yml) en `metadata/io.github.reposo.yml`.
-5. Abre un *Merge Request* hacia `fdroid/fdroiddata` (puedes enlazar la release `v1.4.1` y mencionar que usa el flavor `fdroid` sin auto-actualizador).
+2. Haz un *Fork* **público** de `fdroid/fdroiddata`.
+3. Crea una rama nueva y **no protegida** (ej. `add-io.github.reposo`).
+4. Copia [packaging/fdroid/io.github.reposo.yml](../packaging/fdroid/io.github.reposo.yml) en `metadata/io.github.reposo.yml` (respetando saltos de línea LF).
+5. Abre un *Merge Request* hacia `fdroid/fdroiddata:master` con el título exacto **`New app: Sheepsleep`** y pega el contenido de [packaging/fdroid/MERGE_REQUEST.md](../packaging/fdroid/MERGE_REQUEST.md).
+
+> **Recordatorios importantes antes de abrir el MR en F-Droid:**
+> - **Regla de 6 meses**: el repositorio es público desde el `2026-10-18` (~2.5 meses; cumple 6 meses el `2027-04-18`). Está declarado con transparencia en el checklist de `MERGE_REQUEST.md`.
+> - **Reproducible Builds (irreversible)**: si el primer *merge* se firma con la llave de F-Droid, no se podrá activar RB después. Para habilitar RB desde el día 1 conviene sacar `v1.4.2` adjuntando `sheepsleep-1.4.2-fdroid.apk` firmado en GitHub Releases (y quitar `foojay` de `settings.gradle.kts`).
+> - **GitLab CI**: si GitLab pide teléfono o tarjeta de crédito para ejecutar pipelines, **no ingreses nada**; deja un comentario en el MR pidiendo a los mantenedores que lancen el CI.
 
 ---
 
