@@ -1,7 +1,11 @@
 # Solicitud de inclusión en IzzyOnDroid — Sheepsleep
 
-Copia y pega esta plantilla en:
-<https://codeberg.org/IzzyOnDroid/repo/issues/new>
+Copia y pega esta plantilla en (elige **App Inclusion Request**):
+<https://codeberg.org/IzzyOnDroid/repodata/issues/new/choose>
+
+> **Notas importantes antes de enviar**:
+> - **Política de IA**: la [App Inclusion Policy](https://izzyondroid.org/docs/general/AppInclusionPolicy/#ai-policy) de IzzyOnDroid rechaza apps cuyo código haya sido escrito con IA generativa y exige declararlo con transparencia en el formulario.
+> - **Auto-actualizador (`REQUEST_INSTALL_PACKAGES`)**: IzzyOnDroid restringe ese permiso salvo que sea estrictamente *opt-in* con aviso claro, o que se distribuya un APK limpio sin ese permiso (flavor `fdroid`).
 
 ---
 

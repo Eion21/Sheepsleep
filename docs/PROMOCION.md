@@ -12,22 +12,31 @@ Esta guía reúne los pasos exactos y textos listos para copiar y pegar desde el
 
 ---
 
-## 2. IzzyOnDroid (recomendado primero — suele aprobarse en días)
+## 2. IzzyOnDroid (con restricciones de política)
 
 IzzyOnDroid distribuye directamente tu APK firmado (`sheepsleep-1.4.1.apk`, ~4.1 MB, cumple el límite de 30 MB) y lee `fastlane/metadata/android/` automáticamente.
 
 1. Crea/inicia sesión en **Codeberg**.
-2. Abre un nuevo issue en <https://codeberg.org/IzzyOnDroid/repo/issues/new>.
+2. Abre un nuevo issue en <https://codeberg.org/IzzyOnDroid/repodata/issues/new/choose> y elige **App Inclusion Request**.
 3. Copia y pega el contenido de [packaging/izzyondroid/SUBMISSION.md](../packaging/izzyondroid/SUBMISSION.md).
+
+> **Advertencias importantes antes de enviar**:
+> - **Política estricta de IA**: según la [App Inclusion Policy](https://izzyondroid.org/docs/general/AppInclusionPolicy/#ai-policy), IzzyOnDroid rechaza apps cuyo código fuente fue escrito con IA generativa y exige transparencia en el formulario. **F-Droid oficial, Obtainium, OpenAPK y AlternativeTo no tienen esta restricción.**
+> - **Auto-actualizador / `REQUEST_INSTALL_PACKAGES`**: IzzyOnDroid restringe ese permiso salvo que sea estrictamente *opt-in* con aviso claro, o que uses un APK del flavor `fdroid` sin ese permiso.
 
 *(No tienes que cambiar el keystore: IzzyOnDroid acepta tu firma SHA-256 `2a912a4564706322c5f41ad40147b83eea8088246a007b9695087b6e7e74614c`.)*
 
 ---
 
-## 3. F-Droid oficial (sin auto-actualizador ni `REQUEST_INSTALL_PACKAGES`)
+## 3. F-Droid oficial (recomendado junto con Obtainium — sin auto-actualizador ni `REQUEST_INSTALL_PACKAGES`)
 
 El proyecto ya incluye el flavor `fdroid` limpio (`BuildConfig.ENABLE_IN_APP_UPDATES = false`, sin `REQUEST_INSTALL_PACKAGES`), `dependenciesInfo` desactivado (`includeInApk = false`, `includeInBundle = false`) y metadatos `fastlane` bilingües.
 
+**Opción A — Más rápida desde móvil/tablet (solicitud en RFP):**
+1. Abre un issue en <https://gitlab.com/fdroid/rfp/-/issues/new>.
+2. Enlaza el repositorio, la release `v1.4.1` y la receta lista [packaging/fdroid/io.github.reposo.yml](../packaging/fdroid/io.github.reposo.yml).
+
+**Opción B — Merge Request directo en `fdroiddata`:**
 1. Crea/inicia sesión en **GitLab** (<https://gitlab.com/fdroid/fdroiddata>).
 2. Haz un *Fork* de `fdroid/fdroiddata`.
 3. Crea una rama nueva (ej. `add-io.github.reposo`).
